@@ -36,9 +36,7 @@ class SyncEngine {
   final OrbitLocalDb _db;
   final OrbitApiClient _api;
 
-  SyncEngine({required OrbitLocalDb db, required OrbitApiClient api})
-      : _db = db,
-        _api = api;
+  SyncEngine({required this._db, required this._api});
 
   static const _tableToEntityType = <String, String>{
     'tasks': 'task',

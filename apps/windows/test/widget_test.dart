@@ -1,6 +1,9 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
 import 'package:orbit_windows/app/orbit_providers.dart';
 import 'package:orbit_windows/core/networking/api_client.dart';
 import 'package:orbit_windows/core/persistence/encrypted_db.dart';
@@ -34,6 +37,29 @@ void main() {
 
       db.markOutboxAcknowledged(outbox.first.mutationId);
       expect(db.countPendingOutbox(), 0);
+    });
+
+    test('sqlite3mc cipher is active and rejects unkeyed reads on keyed file', () {
+      final tmpDir = Directory.systemTemp.createTempSync('orbit_cipher_test_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+      final dbPath = p.join(tmpDir.path, 'cipher_test.db');
+
+      final keyed = sqlite3.open(dbPath);
+      keyed.execute("PRAGMA key = \"x'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\";");
+      final cipherRows = keyed.select('PRAGMA cipher;');
+      final cipherVersionRows = keyed.select('PRAGMA cipher_version;');
+      final hasCipher = (cipherRows.isNotEmpty &&
+              (cipherRows.first.values.first?.toString().isNotEmpty ?? false)) ||
+          (cipherVersionRows.isNotEmpty &&
+              (cipherVersionRows.first.values.first?.toString().isNotEmpty ?? false));
+      expect(hasCipher, isTrue);
+      keyed.execute('CREATE TABLE secrets (v TEXT);');
+      keyed.execute("INSERT INTO secrets VALUES ('top-secret');");
+      keyed.close();
+
+      final unkeyed = sqlite3.open(dbPath);
+      addTearDown(unkeyed.close);
+      expect(() => unkeyed.select('SELECT * FROM secrets;'), throwsA(isA<SqliteException>()));
     });
   });
 

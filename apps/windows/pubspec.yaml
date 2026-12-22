@@ -39,7 +39,6 @@ dependencies:
   http: ^1.7.0
   supabase_flutter: ^2.18.5
   sqlite3: ^3.9.3
-  sqlcipher_flutter_libs: ^0.7.0+eol
   win32: ^6.4.0
   ffi: ^2.2.0
   window_manager: ^0.7.2
@@ -71,6 +70,11 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
 
   # To add assets to your application, add an assets section, like this:
   # assets:

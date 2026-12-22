@@ -43,10 +43,16 @@ class OrbitLocalDb {
     if (!dir.existsSync()) dir.createSync(recursive: true);
     final dbPath = p.join(dir.path, 'orbit_cache.db');
     final db = sqlite3.open(dbPath);
-    try {
-      db.execute("PRAGMA key = \"x'$hexKey'\";");
-    } catch (_) {
-      // Standard SQLite fallback if SQLCipher PRAGMA key is unsupported by the loaded binary.
+    db.execute("PRAGMA key = \"x'$hexKey'\";");
+    final cipherRows = db.select('PRAGMA cipher;');
+    final cipherVersionRows = db.select('PRAGMA cipher_version;');
+    final hasCipher = (cipherRows.isNotEmpty &&
+            (cipherRows.first.values.first?.toString().isNotEmpty ?? false)) ||
+        (cipherVersionRows.isNotEmpty &&
+            (cipherVersionRows.first.values.first?.toString().isNotEmpty ?? false));
+    if (!hasCipher) {
+      db.close();
+      throw StateError('SQLite encryption cipher is not active; refusing to store unencrypted local cache.');
     }
     final instance = OrbitLocalDb._(db);
     instance._migrate();
@@ -119,7 +125,7 @@ class OrbitLocalDb {
       ...entityData,
       'id': entityId,
       'updated_at': now,
-      if (deletedAt != null) 'deleted_at': deletedAt,
+      'deleted_at': ?deletedAt,
     };
 
     _db.execute('BEGIN IMMEDIATE;');

@@ -183,14 +183,11 @@ class DesktopActionExecutor {
   final Future<void> Function(Map<String, dynamic> args) _onUpdateTask;
 
   DesktopActionExecutor({
-    required WindowsNativeBridge native,
-    required OrbitApiClient api,
-    required Future<void> Function(String title, String priority) onCreateTask,
-    required Future<void> Function(Map<String, dynamic> args) onUpdateTask,
-  })  : _native = native,
-        _api = api,
-        _onCreateTask = onCreateTask,
-        _onUpdateTask = onUpdateTask;
+    required this._native,
+    required this._api,
+    required this._onCreateTask,
+    required this._onUpdateTask,
+  });
 
   /// Executes an action ONLY after explicit user approval (approved == true).
   Future<DesktopActionResult> executeApproved(

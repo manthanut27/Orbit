@@ -51,7 +51,7 @@ class _OrbitBackdropState extends State<OrbitBackdrop>
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: _controller,
-        builder: (_, __) => CustomPaint(
+        builder: (_, _) => CustomPaint(
           painter: _ShaderDitherPainter(progress: _controller.value),
           size: Size.infinite,
         ),

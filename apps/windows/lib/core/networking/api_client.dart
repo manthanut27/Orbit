@@ -13,10 +13,9 @@ class OrbitApiClient {
   OrbitApiClient({
     String? baseUrl,
     http.Client? httpClient,
-    required AccessTokenProvider tokenProvider,
+    required this._tokenProvider,
   })  : baseUrl = (baseUrl ?? AppConfig.backendBaseUrl).replaceAll(RegExp(r'/$'), ''),
-        _http = httpClient ?? http.Client(),
-        _tokenProvider = tokenProvider;
+        _http = httpClient ?? http.Client();
 
   Future<Map<String, dynamic>> get(String path, {bool requireAuth = true}) async {
     return _request('GET', path, requireAuth: requireAuth);

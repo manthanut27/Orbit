@@ -18,11 +18,10 @@ class GeminiService {
   final String model;
 
   GeminiService({
-    required SecureStorageService secureStorage,
+    required this._secureStorage,
     http.Client? httpClient,
     this.model = AppConfig.defaultGeminiModel,
-  })  : _secureStorage = secureStorage,
-        _http = httpClient ?? http.Client();
+  }) : _http = httpClient ?? http.Client();
 
   Future<bool> validateApiKey(String key) async {
     final trimmed = key.trim();
