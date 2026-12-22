@@ -1,0 +1,22 @@
+# Logs & Runtime
+node_modules/
+dist/
+coverage/
+*.log
+npm-debug.log*
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Flutter (Phase 2)
+apps/windows/build/
+apps/windows/.dart_tool/
+apps/windows/.flutter-plugins*

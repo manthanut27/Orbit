@@ -1,0 +1,88 @@
+### Variables
+@baseUrl = http://localhost:3000
+@token = REPLACE_WITH_SUPABASE_ACCESS_TOKEN
+
+### Health Check
+GET {{baseUrl}}/health
+
+### OpenAPI Spec
+GET {{baseUrl}}/documentation/json
+
+### Get Authenticated Profile
+GET {{baseUrl}}/v1/me
+Authorization: Bearer {{token}}
+
+### Update Settings
+PUT {{baseUrl}}/v1/settings
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "schema_version": 1,
+  "settings": {
+    "theme": "dark",
+    "hoverDelayMs": 180
+  }
+}
+
+### Create Task
+POST {{baseUrl}}/v1/tasks
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Verify Render deployment",
+  "description": "Run smoke checks against /health and /v1/tasks",
+  "priority": "high",
+  "status": "todo"
+}
+
+### List Tasks
+GET {{baseUrl}}/v1/tasks?limit=20
+Authorization: Bearer {{token}}
+
+### Create Note
+POST {{baseUrl}}/v1/notes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Sprint Notes",
+  "body": "Backend Phase 1 verification",
+  "tags": ["orbit", "backend"]
+}
+
+### Push Offline Sync Mutations
+POST {{baseUrl}}/v1/sync/push
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "mutations": [
+    {
+      "mutationId": "11111111-1111-4111-8111-111111111111",
+      "entityType": "task",
+      "entityId": "22222222-2222-4222-8222-222222222222",
+      "operation": "upsert",
+      "payload": {
+        "title": "Offline synced task",
+        "priority": "medium",
+        "status": "todo"
+      }
+    }
+  ]
+}
+
+### Pull Incremental Sync Changes
+GET {{baseUrl}}/v1/sync/pull?since=1970-01-01T00:00:00.000Z
+Authorization: Bearer {{token}}
+
+### Web Research Search
+POST {{baseUrl}}/v1/research/search
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "query": "Fastify TypeScript best practices",
+  "maxResults": 5
+}

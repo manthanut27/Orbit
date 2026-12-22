@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: orbit-backend
+    runtime: node
+    rootDir: apps/backend
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: HOST
+        value: 0.0.0.0
+      - key: LOG_LEVEL
+        value: info
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: user-files
+      - key: SEARCH_PROVIDER
+        value: disabled
+      - key: SEARCH_API_KEY
+        sync: false
