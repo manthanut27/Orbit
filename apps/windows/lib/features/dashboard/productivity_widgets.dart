@@ -183,9 +183,10 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
         SegmentedButton<String>(
           segments: const [
             ButtonSegment(value: 'pomodoro', label: Text('Focus', style: TextStyle(fontSize: 11))),
@@ -252,7 +253,8 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
             ],
           ],
         ),
-      ],
+        ],
+      ),
     );
   }
 }

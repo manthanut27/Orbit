@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -226,150 +227,178 @@ class _DashboardWorkspace extends ConsumerWidget {
           Positioned.fill(child: OrbitBackdrop(animate: animateBackdrop)),
           Column(
             children: [
-              // Top workspace command bar
-              Container(
-                height: 48,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: OrbitTokens.bgSurface.withValues(alpha: 0.86),
-                  border: Border(
-                    bottom: BorderSide(
-                      color: OrbitTokens.accentPrimary.withValues(alpha: 0.22),
+              // Top workspace command bar with frosted blur
+              ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: Container(
+                    height: 48,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: OrbitTokens.bgSurface.withValues(alpha: 0.62),
+                      border: Border(
+                        bottom: BorderSide(
+                          color: OrbitTokens.accentPrimary.withValues(alpha: 0.22),
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: OrbitTokens.accentPrimary.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: OrbitTokens.accentPrimary.withValues(alpha: 0.5),
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.blur_circular,
+                            color: OrbitTokens.accentPrimary,
+                            size: 16,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'Orbit',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        DropdownButton<String>(
+                          value: activeLayout['id'] as String,
+                          underline: const SizedBox.shrink(),
+                          items: layouts
+                              .map((l) => DropdownMenuItem<String>(
+                                    value: l['id'] as String,
+                                    child: Text(
+                                      (l['name'] as String?) ?? 'Layout',
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                  ))
+                              .toList(),
+                          onChanged: (id) {
+                            if (id != null) {
+                              ref.read(activeLayoutIdProvider.notifier).select(id);
+                            }
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'New Layout',
+                          icon: const Icon(Icons.add_box_outlined, size: 18),
+                          onPressed: () => ref
+                              .read(layoutsProvider.notifier)
+                              .createLayout('Layout ${layouts.length + 1}'),
+                        ),
+                        if (layouts.length > 1)
+                          IconButton(
+                            tooltip: 'Delete Current Layout',
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            onPressed: () => ref
+                                .read(layoutsProvider.notifier)
+                                .deleteLayout(activeLayout['id'] as String),
+                          ),
+                        const Spacer(),
+                        if (sync.conflicts.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Chip(
+                              label: Text(
+                                '${sync.conflicts.length} conflict(s)',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              backgroundColor:
+                                  OrbitTokens.accentWarning.withValues(alpha: 0.2),
+                            ),
+                          ),
+                        TextButton.icon(
+                          onPressed: sync.syncing
+                              ? null
+                              : () => ref.read(syncProvider.notifier).syncNow(),
+                          icon: sync.syncing
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.sync, size: 16),
+                          label: Text(
+                            sync.pendingCount > 0
+                                ? 'Sync (${sync.pendingCount})'
+                                : 'Synced',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: 'Restore hidden widgets',
+                          icon: const Icon(Icons.widgets_outlined, size: 18),
+                          onSelected: (instanceId) {
+                            final updated = placements
+                                .map((p) => p.instanceId == instanceId
+                                    ? p.copyWith(visible: true)
+                                    : p)
+                                .toList();
+                            ref
+                                .read(layoutsProvider.notifier)
+                                .updateLayoutWidgets(
+                                    activeLayout['id'] as String, updated);
+                          },
+                          itemBuilder: (_) {
+                            final hidden = placements.where((p) => !p.visible).toList();
+                            if (hidden.isEmpty) {
+                              return const [
+                                PopupMenuItem<String>(
+                                  enabled: false,
+                                  child: Text('All widgets visible'),
+                                ),
+                              ];
+                            }
+                            return hidden
+                                .map((p) => PopupMenuItem(
+                                    value: p.instanceId,
+                                    child: Text('Show ${p.widgetType}')))
+                                .toList();
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'Settings & Account',
+                          icon: const Icon(Icons.settings_outlined, size: 18),
+                          onPressed: () => showDialog(
+                            context: context,
+                            builder: (_) => const SettingsDialog(),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Minimize to Top Indicator',
+                          icon: const Icon(Icons.keyboard_arrow_up, size: 20),
+                          onPressed: () => ref
+                              .read(overlayModeProvider.notifier)
+                              .setMode(OverlayMode.indicator),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        color: OrbitTokens.accentPrimary.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: OrbitTokens.accentPrimary.withValues(alpha: 0.5),
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.blur_circular,
-                        color: OrbitTokens.accentPrimary,
-                        size: 16,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'Orbit',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    DropdownButton<String>(
-                      value: activeLayout['id'] as String,
-                      underline: const SizedBox.shrink(),
-                      items: layouts
-                          .map((l) => DropdownMenuItem<String>(
-                                value: l['id'] as String,
-                                child: Text(
-                                  (l['name'] as String?) ?? 'Layout',
-                                  style: const TextStyle(fontSize: 13),
-                                ),
-                              ))
-                          .toList(),
-                      onChanged: (id) {
-                        if (id != null) {
-                          ref.read(activeLayoutIdProvider.notifier).select(id);
-                        }
-                      },
-                    ),
-                    IconButton(
-                      tooltip: 'New Layout',
-                      icon: const Icon(Icons.add_box_outlined, size: 18),
-                      onPressed: () => ref
-                          .read(layoutsProvider.notifier)
-                          .createLayout('Layout ${layouts.length + 1}'),
-                    ),
-                    const Spacer(),
-                    if (sync.conflicts.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: Chip(
-                          label: Text(
-                            '${sync.conflicts.length} conflict(s)',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          backgroundColor:
-                              OrbitTokens.accentWarning.withValues(alpha: 0.2),
-                        ),
-                      ),
-                    TextButton.icon(
-                      onPressed: sync.syncing
-                          ? null
-                          : () => ref.read(syncProvider.notifier).syncNow(),
-                      icon: sync.syncing
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.sync, size: 16),
-                      label: Text(
-                        sync.pendingCount > 0
-                            ? 'Sync (${sync.pendingCount})'
-                            : 'Synced',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                    PopupMenuButton<String>(
-                      tooltip: 'Restore hidden widgets',
-                      icon: const Icon(Icons.widgets_outlined, size: 18),
-                      onSelected: (instanceId) {
-                        final updated = placements
-                            .map((p) => p.instanceId == instanceId
-                                ? p.copyWith(visible: true)
-                                : p)
-                            .toList();
-                        ref
-                            .read(layoutsProvider.notifier)
-                            .updateLayoutWidgets(
-                                activeLayout['id'] as String, updated);
-                      },
-                      itemBuilder: (_) => placements
-                          .where((p) => !p.visible)
-                          .map((p) => PopupMenuItem(
-                              value: p.instanceId,
-                              child: Text('Show ${p.widgetType}')))
-                          .toList(),
-                    ),
-                    IconButton(
-                      tooltip: 'Settings & Account',
-                      icon: const Icon(Icons.settings_outlined, size: 18),
-                      onPressed: () => showDialog(
-                        context: context,
-                        builder: (_) => const SettingsDialog(),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Minimize to Top Indicator',
-                      icon: const Icon(Icons.keyboard_arrow_up, size: 20),
-                      onPressed: () => ref
-                          .read(overlayModeProvider.notifier)
-                          .setMode(OverlayMode.indicator),
-                    ),
-                  ],
-                ),
               ),
-              // Bounded draggable & resizable widget canvas
+              // Bounded draggable & resizable widget canvas (scrollable both axes)
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
+                    final canvasW = constraints.maxWidth.clamp(1040.0, 2400.0);
+                    final canvasH = constraints.maxHeight.clamp(640.0, 1200.0);
                     return SingleChildScrollView(
-                      child: SizedBox(
-                        width: constraints.maxWidth,
-                        height: constraints.maxHeight.clamp(640.0, 1200.0),
-                        child: Stack(
+                      scrollDirection: Axis.vertical,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: SizedBox(
+                          width: canvasW,
+                          height: canvasH,
+                          child: Stack(
                           children: [
                             for (final placement
                                 in placements.where((p) => p.visible))
@@ -434,6 +463,7 @@ class _DashboardWorkspace extends ConsumerWidget {
                           ],
                         ),
                       ),
+                    ),
                     );
                   },
                 ),
