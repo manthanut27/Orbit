@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tray_manager/legacy.dart';
 import '../../app/orbit_providers.dart';
+import '../../core/theme/orbit_backdrop.dart';
 import '../../core/theme/orbit_tokens.dart';
 import '../../platform/windows/windows_native_bridge.dart';
 import '../dashboard/productivity_widgets.dart';
@@ -102,7 +103,7 @@ class _OrbitShellState extends ConsumerState<OrbitShell> with TrayListener {
       return const SizedBox.shrink();
     }
 
-    return const _DashboardWorkspace();
+    return _DashboardWorkspace(animateBackdrop: widget.enableNativePolling);
   }
 }
 
@@ -121,27 +122,35 @@ class _TopEdgeIndicator extends StatelessWidget {
           onTap: onHoverOpen,
           child: Center(
             child: Container(
-              width: 140,
-              height: 12,
+              width: 148,
+              height: 14,
               decoration: BoxDecoration(
-                color: OrbitTokens.accentPrimary.withValues(alpha: 0.9),
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(10)),
+                color: OrbitTokens.bgVoid.withValues(alpha: 0.92),
+                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12)),
+                border: Border.all(
+                  color: OrbitTokens.accentPrimary.withValues(alpha: 0.65),
+                  width: 1,
+                ),
                 boxShadow: [
                   BoxShadow(
-                    color: OrbitTokens.accentPrimary.withValues(alpha: 0.35),
-                    blurRadius: 8,
+                    color: OrbitTokens.accentPrimary.withValues(alpha: 0.45),
+                    blurRadius: 12,
                   ),
                 ],
               ),
-              child: const Center(
-                child: SizedBox(
-                  width: 36,
+              child: Center(
+                child: Container(
+                  width: 44,
                   height: 3,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.white70,
-                      borderRadius: BorderRadius.all(Radius.circular(2)),
-                    ),
+                  decoration: BoxDecoration(
+                    color: OrbitTokens.accentPrimary,
+                    borderRadius: const BorderRadius.all(Radius.circular(2)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: OrbitTokens.accentPrimary.withValues(alpha: 0.8),
+                        blurRadius: 6,
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -154,7 +163,9 @@ class _TopEdgeIndicator extends StatelessWidget {
 }
 
 class _DashboardWorkspace extends ConsumerWidget {
-  const _DashboardWorkspace();
+  final bool animateBackdrop;
+
+  const _DashboardWorkspace({required this.animateBackdrop});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -173,131 +184,224 @@ class _DashboardWorkspace extends ConsumerWidget {
         .toList();
 
     return Scaffold(
-      body: Column(
+      body: Stack(
         children: [
-          // Top workspace bar
-          Container(
-            height: 46,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: const BoxDecoration(
-              color: OrbitTokens.bgCard,
-              border: Border(bottom: BorderSide(color: OrbitTokens.borderSubtle)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.blur_circular, color: OrbitTokens.accentPrimary, size: 20),
-                const SizedBox(width: 8),
-                const Text('Orbit', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                const SizedBox(width: 16),
-                DropdownButton<String>(
-                  value: activeLayout['id'] as String,
-                  underline: const SizedBox.shrink(),
-                  items: layouts
-                      .map((l) => DropdownMenuItem<String>(
-                            value: l['id'] as String,
-                            child: Text((l['name'] as String?) ?? 'Layout', style: const TextStyle(fontSize: 13)),
-                          ))
-                      .toList(),
-                  onChanged: (id) {
-                    if (id != null) ref.read(activeLayoutIdProvider.notifier).select(id);
-                  },
-                ),
-                IconButton(
-                  tooltip: 'New Layout',
-                  icon: const Icon(Icons.add_box_outlined, size: 18),
-                  onPressed: () => ref.read(layoutsProvider.notifier).createLayout('Layout ${layouts.length + 1}'),
-                ),
-                const Spacer(),
-                if (sync.conflicts.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Chip(
-                      label: Text('${sync.conflicts.length} conflict(s)', style: const TextStyle(fontSize: 11)),
-                      backgroundColor: OrbitTokens.accentWarning.withValues(alpha: 0.2),
+          Positioned.fill(child: OrbitBackdrop(animate: animateBackdrop)),
+          Column(
+            children: [
+              // Top workspace command bar
+              Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: OrbitTokens.bgSurface.withValues(alpha: 0.86),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: OrbitTokens.accentPrimary.withValues(alpha: 0.22),
                     ),
                   ),
-                TextButton.icon(
-                  onPressed: sync.syncing ? null : () => ref.read(syncProvider.notifier).syncNow(),
-                  icon: sync.syncing
-                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.sync, size: 16),
-                  label: Text(
-                    sync.pendingCount > 0 ? 'Sync (${sync.pendingCount})' : 'Synced',
-                    style: const TextStyle(fontSize: 12),
-                  ),
                 ),
-                PopupMenuButton<String>(
-                  tooltip: 'Restore hidden widgets',
-                  icon: const Icon(Icons.widgets_outlined, size: 18),
-                  onSelected: (instanceId) {
-                    final updated = placements
-                        .map((p) => p.instanceId == instanceId ? p.copyWith(visible: true) : p)
-                        .toList();
-                    ref.read(layoutsProvider.notifier).updateLayoutWidgets(activeLayout['id'] as String, updated);
-                  },
-                  itemBuilder: (_) => placements
-                      .where((p) => !p.visible)
-                      .map((p) => PopupMenuItem(value: p.instanceId, child: Text('Show ${p.widgetType}')))
-                      .toList(),
-                ),
-                IconButton(
-                  tooltip: 'Settings & Account',
-                  icon: const Icon(Icons.settings_outlined, size: 18),
-                  onPressed: () => showDialog(context: context, builder: (_) => const SettingsDialog()),
-                ),
-                IconButton(
-                  tooltip: 'Minimize to Top Indicator',
-                  icon: const Icon(Icons.keyboard_arrow_up, size: 20),
-                  onPressed: () => ref.read(overlayModeProvider.notifier).setMode(OverlayMode.indicator),
-                ),
-              ],
-            ),
-          ),
-          // Bounded draggable & resizable widget canvas
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return SingleChildScrollView(
-                  child: SizedBox(
-                    width: constraints.maxWidth,
-                    height: constraints.maxHeight.clamp(640.0, 1200.0),
-                    child: Stack(
-                      children: [
-                        for (final placement in placements.where((p) => p.visible))
-                          DraggableResizableWidgetFrame(
-                            placement: placement,
-                            title: _titleFor(placement.widgetType),
-                            icon: _iconFor(placement.widgetType),
-                            onMove: (delta) {
-                              final nextX = (placement.x + delta.dx).clamp(0.0, (constraints.maxWidth - placement.width).clamp(0.0, 2000.0));
-                              final nextY = (placement.y + delta.dy).clamp(0.0, 900.0);
-                              final updated = placements
-                                  .map((p) => p.instanceId == placement.instanceId ? p.copyWith(x: nextX, y: nextY) : p)
-                                  .toList();
-                              ref.read(layoutsProvider.notifier).updateLayoutWidgets(activeLayout['id'] as String, updated);
-                            },
-                            onResize: (size) {
-                              final updated = placements
-                                  .map((p) => p.instanceId == placement.instanceId
-                                      ? p.copyWith(width: size.width, height: size.height)
-                                      : p)
-                                  .toList();
-                              ref.read(layoutsProvider.notifier).updateLayoutWidgets(activeLayout['id'] as String, updated);
-                            },
-                            onHide: () {
-                              final updated = placements
-                                  .map((p) => p.instanceId == placement.instanceId ? p.copyWith(visible: false) : p)
-                                  .toList();
-                              ref.read(layoutsProvider.notifier).updateLayoutWidgets(activeLayout['id'] as String, updated);
-                            },
-                            child: _buildWidgetBody(placement.widgetType),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: OrbitTokens.accentPrimary.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: OrbitTokens.accentPrimary.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.blur_circular,
+                        color: OrbitTokens.accentPrimary,
+                        size: 16,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Orbit',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    DropdownButton<String>(
+                      value: activeLayout['id'] as String,
+                      underline: const SizedBox.shrink(),
+                      items: layouts
+                          .map((l) => DropdownMenuItem<String>(
+                                value: l['id'] as String,
+                                child: Text(
+                                  (l['name'] as String?) ?? 'Layout',
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ))
+                          .toList(),
+                      onChanged: (id) {
+                        if (id != null) {
+                          ref.read(activeLayoutIdProvider.notifier).select(id);
+                        }
+                      },
+                    ),
+                    IconButton(
+                      tooltip: 'New Layout',
+                      icon: const Icon(Icons.add_box_outlined, size: 18),
+                      onPressed: () => ref
+                          .read(layoutsProvider.notifier)
+                          .createLayout('Layout ${layouts.length + 1}'),
+                    ),
+                    const Spacer(),
+                    if (sync.conflicts.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Chip(
+                          label: Text(
+                            '${sync.conflicts.length} conflict(s)',
+                            style: const TextStyle(fontSize: 11),
                           ),
-                      ],
+                          backgroundColor:
+                              OrbitTokens.accentWarning.withValues(alpha: 0.2),
+                        ),
+                      ),
+                    TextButton.icon(
+                      onPressed: sync.syncing
+                          ? null
+                          : () => ref.read(syncProvider.notifier).syncNow(),
+                      icon: sync.syncing
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.sync, size: 16),
+                      label: Text(
+                        sync.pendingCount > 0
+                            ? 'Sync (${sync.pendingCount})'
+                            : 'Synced',
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
-                  ),
-                );
-              },
-            ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Restore hidden widgets',
+                      icon: const Icon(Icons.widgets_outlined, size: 18),
+                      onSelected: (instanceId) {
+                        final updated = placements
+                            .map((p) => p.instanceId == instanceId
+                                ? p.copyWith(visible: true)
+                                : p)
+                            .toList();
+                        ref
+                            .read(layoutsProvider.notifier)
+                            .updateLayoutWidgets(
+                                activeLayout['id'] as String, updated);
+                      },
+                      itemBuilder: (_) => placements
+                          .where((p) => !p.visible)
+                          .map((p) => PopupMenuItem(
+                              value: p.instanceId,
+                              child: Text('Show ${p.widgetType}')))
+                          .toList(),
+                    ),
+                    IconButton(
+                      tooltip: 'Settings & Account',
+                      icon: const Icon(Icons.settings_outlined, size: 18),
+                      onPressed: () => showDialog(
+                        context: context,
+                        builder: (_) => const SettingsDialog(),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Minimize to Top Indicator',
+                      icon: const Icon(Icons.keyboard_arrow_up, size: 20),
+                      onPressed: () => ref
+                          .read(overlayModeProvider.notifier)
+                          .setMode(OverlayMode.indicator),
+                    ),
+                  ],
+                ),
+              ),
+              // Bounded draggable & resizable widget canvas
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    return SingleChildScrollView(
+                      child: SizedBox(
+                        width: constraints.maxWidth,
+                        height: constraints.maxHeight.clamp(640.0, 1200.0),
+                        child: Stack(
+                          children: [
+                            for (final placement
+                                in placements.where((p) => p.visible))
+                              DraggableResizableWidgetFrame(
+                                placement: placement,
+                                title: _titleFor(placement.widgetType),
+                                icon: _iconFor(placement.widgetType),
+                                onMove: (delta) {
+                                  final nextX = (placement.x + delta.dx).clamp(
+                                    0.0,
+                                    (constraints.maxWidth - placement.width)
+                                        .clamp(0.0, 2000.0),
+                                  );
+                                  final nextY =
+                                      (placement.y + delta.dy).clamp(0.0, 900.0);
+                                  final updated = placements
+                                      .map((p) => p.instanceId ==
+                                              placement.instanceId
+                                          ? p.copyWith(x: nextX, y: nextY)
+                                          : p)
+                                      .toList();
+                                  ref
+                                      .read(layoutsProvider.notifier)
+                                      .updateLayoutWidgets(
+                                        activeLayout['id'] as String,
+                                        updated,
+                                      );
+                                },
+                                onResize: (size) {
+                                  final updated = placements
+                                      .map((p) => p.instanceId ==
+                                              placement.instanceId
+                                          ? p.copyWith(
+                                              width: size.width,
+                                              height: size.height,
+                                            )
+                                          : p)
+                                      .toList();
+                                  ref
+                                      .read(layoutsProvider.notifier)
+                                      .updateLayoutWidgets(
+                                        activeLayout['id'] as String,
+                                        updated,
+                                      );
+                                },
+                                onHide: () {
+                                  final updated = placements
+                                      .map((p) => p.instanceId ==
+                                              placement.instanceId
+                                          ? p.copyWith(visible: false)
+                                          : p)
+                                      .toList();
+                                  ref
+                                      .read(layoutsProvider.notifier)
+                                      .updateLayoutWidgets(
+                                        activeLayout['id'] as String,
+                                        updated,
+                                      );
+                                },
+                                child: _buildWidgetBody(placement.widgetType),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
         ],
       ),

@@ -137,10 +137,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Orbit'), findsOneWidget);
-      expect(find.text('Tasks'), findsOneWidget);
-      expect(find.text('Focus Timer'), findsOneWidget);
-      expect(find.text('Notes'), findsOneWidget);
-      expect(find.text('Orbit AI'), findsOneWidget);
+      expect(find.text('TASKS'), findsOneWidget);
+      expect(find.text('FOCUS TIMER'), findsOneWidget);
+      expect(find.text('NOTES'), findsOneWidget);
+      expect(find.text('ORBIT AI'), findsOneWidget);
 
       // Add a task offline
       await tester.enterText(find.widgetWithText(TextField, 'Add a task...'), 'Test offline Flutter task');
