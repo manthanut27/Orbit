@@ -1,5 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -522,5 +520,4 @@ final clipboardHistoryProvider =
   ClipboardHistoryNotifier.new,
 );
 
-// Unused import guard for jsonEncode/Decode if needed by callers
-String encodeJson(Object value) => jsonEncode(value);
+// Unused import guard removed

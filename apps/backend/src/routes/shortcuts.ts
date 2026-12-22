@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { assertFound, handleDbError } from '../lib/db.js';
+import { assertFound, getNextCursor, handleDbError } from '../lib/db.js';
 import {
   errorEnvelopeSchema,
   idParamSchema,
@@ -65,12 +65,7 @@ export function registerShortcutRoutes(app: FastifyInstance) {
       if (error) handleDbError(error, 'Shortcut');
 
       const items = data ?? [];
-      const nextCursor =
-        items.length === request.query.limit
-          ? (items[items.length - 1]?.updated_at ?? null)
-          : null;
-
-      return { items, nextCursor };
+      return { items, nextCursor: getNextCursor(items, request.query.limit) };
     },
   );
 

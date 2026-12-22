@@ -266,13 +266,11 @@ class NotesWidget extends ConsumerStatefulWidget {
 
 class _NotesWidgetState extends ConsumerState<NotesWidget> {
   final _titleCtrl = TextEditingController();
-  final _bodyCtrl = TextEditingController();
   String _search = '';
 
   @override
   void dispose() {
     _titleCtrl.dispose();
-    _bodyCtrl.dispose();
     super.dispose();
   }
 
@@ -304,13 +302,12 @@ class _NotesWidgetState extends ConsumerState<NotesWidget> {
             IconButton.filled(
               icon: const Icon(Icons.add, size: 16),
               onPressed: () {
-                if (_titleCtrl.text.trim().isEmpty && _bodyCtrl.text.trim().isEmpty) return;
+                if (_titleCtrl.text.trim().isEmpty) return;
                 ref.read(notesProvider.notifier).saveNote(
                       title: _titleCtrl.text.trim(),
-                      body: _bodyCtrl.text.trim(),
+                      body: '',
                     );
                 _titleCtrl.clear();
-                _bodyCtrl.clear();
               },
             ),
           ],

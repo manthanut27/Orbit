@@ -15,7 +15,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   final _geminiKeyCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  final _otpCtrl = TextEditingController();
   bool _startupEnabled = false;
   bool _hasGeminiKey = false;
   String? _statusMessage;
@@ -42,7 +41,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     _geminiKeyCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
-    _otpCtrl.dispose();
     super.dispose();
   }
 

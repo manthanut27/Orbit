@@ -26,3 +26,10 @@ export function assertFound<T>(data: T | null, resourceName = 'Resource'): T {
   }
   return data;
 }
+
+export function getNextCursor<T extends { updated_at: string }>(
+  items: T[],
+  limit: number,
+): string | null {
+  return items.length === limit ? (items[items.length - 1]?.updated_at ?? null) : null;
+}
