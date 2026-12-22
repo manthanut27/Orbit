@@ -25,6 +25,7 @@ class _OrbitShellState extends ConsumerState<OrbitShell> with TrayListener {
   Timer? _pollTimer;
   Timer? _clipboardTimer;
   bool _wasFullscreen = false;
+  int _outsideTicks = 0;
 
   @override
   void initState() {
@@ -36,19 +37,55 @@ class _OrbitShellState extends ConsumerState<OrbitShell> with TrayListener {
   }
 
   void _startPolling() {
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 200), (_) async {
       final bridge = ref.read(nativeBridgeProvider);
       final isFs = await bridge.isFullscreenForegroundAppActive();
       final mode = ref.read(overlayModeProvider);
 
       if (isFs && mode != OverlayMode.hidden) {
         _wasFullscreen = true;
+        _outsideTicks = 0;
         await ref.read(overlayModeProvider.notifier).setMode(OverlayMode.hidden);
         return;
       }
       if (!isFs && _wasFullscreen && mode == OverlayMode.hidden) {
         _wasFullscreen = false;
         await ref.read(overlayModeProvider.notifier).setMode(OverlayMode.indicator);
+        return;
+      }
+
+      final cursor = await bridge.getCursorPosition();
+      if (cursor == null) return;
+
+      if (mode == OverlayMode.indicator) {
+        final monitor = await bridge.getPrimaryMonitorBounds();
+        final centerX = monitor.left + monitor.width / 2;
+        final inIndicator = cursor.dx >= centerX - 80 &&
+            cursor.dx <= centerX + 80 &&
+            cursor.dy >= monitor.top &&
+            cursor.dy <= monitor.top + 24;
+        if (inIndicator) {
+          _outsideTicks = 0;
+          await ref.read(overlayModeProvider.notifier).setMode(OverlayMode.dashboard);
+        }
+      } else if (mode == OverlayMode.dashboard) {
+        final isTopRoute = mounted && (ModalRoute.of(context)?.isCurrent ?? true);
+        if (!isTopRoute) {
+          _outsideTicks = 0;
+          return;
+        }
+        final bounds = await bridge.getWindowBounds();
+        if (bounds == null) return;
+        final expanded = bounds.inflate(10);
+        if (expanded.contains(cursor)) {
+          _outsideTicks = 0;
+        } else {
+          _outsideTicks++;
+          if (_outsideTicks >= 2) {
+            _outsideTicks = 0;
+            await ref.read(overlayModeProvider.notifier).setMode(OverlayMode.indicator);
+          }
+        }
       }
     });
 

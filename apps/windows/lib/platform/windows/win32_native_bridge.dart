@@ -107,6 +107,15 @@ class Win32NativeBridge implements WindowsNativeBridge {
   }
 
   @override
+  Future<Rect?> getWindowBounds() async {
+    try {
+      return await windowManager.getBounds();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
   Future<bool> isFullscreenForegroundAppActive() async {
     final hwnd = GetForegroundWindow();
     if (hwnd.isNull) return false;

@@ -25,6 +25,9 @@ class MockWindowsNativeBridge implements WindowsNativeBridge {
   Future<Offset?> getCursorPosition() async => cursorPosition;
 
   @override
+  Future<Rect?> getWindowBounds() async => const Rect.fromLTWH(370, 8, 1180, 720);
+
+  @override
   Future<Rect> getPrimaryMonitorBounds() async => const Rect.fromLTWH(0, 0, 1920, 1080);
 
   @override

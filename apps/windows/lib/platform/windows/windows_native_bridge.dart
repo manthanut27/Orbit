@@ -33,6 +33,7 @@ abstract class WindowsNativeBridge {
   Future<void> setOverlayMode(OverlayMode mode);
   Future<bool> isFullscreenForegroundAppActive();
   Future<Offset?> getCursorPosition();
+  Future<Rect?> getWindowBounds();
   Future<Rect> getPrimaryMonitorBounds();
 
   Future<bool> isStartupEnabled();
