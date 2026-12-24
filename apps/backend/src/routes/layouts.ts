@@ -8,6 +8,7 @@ import {
   paginationQuerySchema,
   uuidSchema,
 } from '../schemas/common.js';
+import { layoutModeSchema } from '../schemas/orbitFeatures.js';
 
 export const widgetConfigSchema = z.object({
   instanceId: z.string().min(1).max(100),
@@ -35,6 +36,7 @@ export const dashboardLayoutSchema = z.object({
   id: uuidSchema,
   user_id: uuidSchema,
   name: z.string(),
+  mode: layoutModeSchema.default('overlay'),
   is_default: z.boolean(),
   schema_version: z.number().int(),
   layout: z.record(z.unknown()),
@@ -54,7 +56,9 @@ export function registerLayoutRoutes(app: FastifyInstance) {
         tags: ['Layouts'],
         summary: 'List dashboard layouts',
         security: [{ bearerAuth: [] }],
-        querystring: paginationQuerySchema,
+        querystring: paginationQuerySchema.extend({
+          mode: layoutModeSchema.optional(),
+        }),
         response: {
           200: z.object({
             items: z.array(dashboardLayoutSchema),
@@ -72,6 +76,9 @@ export function registerLayoutRoutes(app: FastifyInstance) {
         .order('updated_at', { ascending: false })
         .limit(request.query.limit);
 
+      if (request.query.mode) {
+        query = query.eq('mode', request.query.mode);
+      }
       if (!request.query.includeDeleted) {
         query = query.is('deleted_at', null);
       }
@@ -98,6 +105,7 @@ export function registerLayoutRoutes(app: FastifyInstance) {
         body: z.object({
           id: uuidSchema.optional(),
           name: z.string().min(1).max(120),
+          mode: layoutModeSchema.default('overlay'),
           is_default: z.boolean().default(false),
           schema_version: z.number().int().min(1).default(1),
           layout: layoutPayloadSchema,
@@ -114,6 +122,7 @@ export function registerLayoutRoutes(app: FastifyInstance) {
           .from('dashboard_layouts')
           .update({ is_default: false })
           .eq('user_id', request.user.id)
+          .eq('mode', request.body.mode)
           .eq('is_default', true);
       }
 
@@ -123,6 +132,7 @@ export function registerLayoutRoutes(app: FastifyInstance) {
           ...(request.body.id ? { id: request.body.id } : {}),
           user_id: request.user.id,
           name: request.body.name,
+          mode: request.body.mode,
           is_default: request.body.is_default,
           schema_version: request.body.schema_version,
           layout: request.body.layout,
@@ -146,6 +156,7 @@ export function registerLayoutRoutes(app: FastifyInstance) {
         params: idParamSchema,
         body: z.object({
           name: z.string().min(1).max(120).optional(),
+          mode: layoutModeSchema.optional(),
           is_default: z.boolean().optional(),
           schema_version: z.number().int().min(1).optional(),
           layout: layoutPayloadSchema.optional(),
@@ -158,10 +169,25 @@ export function registerLayoutRoutes(app: FastifyInstance) {
     },
     async (request) => {
       if (request.body.is_default) {
+        let targetMode = request.body.mode;
+        if (!targetMode) {
+          const { data: existing, error: existingErr } = await request.supabase
+            .from('dashboard_layouts')
+            .select('mode')
+            .eq('id', request.params.id)
+            .eq('user_id', request.user.id)
+            .is('deleted_at', null)
+            .maybeSingle();
+
+          if (existingErr) handleDbError(existingErr, 'Layout');
+          targetMode = (assertFound(existing, 'Layout') as { mode: 'overlay' | 'fullscreen' }).mode;
+        }
+
         await request.supabase
           .from('dashboard_layouts')
           .update({ is_default: false })
           .eq('user_id', request.user.id)
+          .eq('mode', targetMode)
           .eq('is_default', true)
           .neq('id', request.params.id);
       }

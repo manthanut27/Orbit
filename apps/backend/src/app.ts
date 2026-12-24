@@ -10,22 +10,30 @@ import {
   validatorCompiler,
 } from 'fastify-type-provider-zod';
 import type { Env } from './config/env.js';
-import { AppError, formatErrorEnvelope } from './lib/errors.js';
+import { AppError, formatErrorEnvelope, REDACTED_LOG_PATHS } from './lib/errors.js';
 import { createSupabaseFactory, type SupabaseFactory } from './lib/supabase.js';
 import { registerAuthDecorator } from './plugins/auth.js';
+import { registerAgenticRoutes } from './routes/agentic.js';
+import { registerAmbientAudioPresetRoutes } from './routes/ambientAudioPresets.js';
 import { registerBookmarkRoutes } from './routes/bookmarks.js';
 import { registerFocusRoutes } from './routes/focus.js';
 import { registerHabitRoutes } from './routes/habits.js';
 import { registerHealthRoutes } from './routes/health.js';
+import { registerHotkeyProfileRoutes } from './routes/hotkeyProfiles.js';
 import { registerLayoutRoutes } from './routes/layouts.js';
 import { registerMeRoutes } from './routes/me.js';
 import { registerNoteRoutes } from './routes/notes.js';
+import { registerQuickLaunchProfileRoutes } from './routes/quickLaunchProfiles.js';
 import { registerReminderRoutes } from './routes/reminders.js';
 import { registerResearchRoutes, type SearchProvider } from './routes/research.js';
 import { registerShortcutRoutes } from './routes/shortcuts.js';
 import { registerStorageRoutes } from './routes/storage.js';
 import { registerSyncRoutes } from './routes/sync.js';
 import { registerTaskRoutes } from './routes/tasks.js';
+import { registerVoiceMacroRoutes } from './routes/voiceMacros.js';
+import { registerWallpaperRoutes } from './routes/wallpapers.js';
+import { registerWidgetRoutes } from './routes/widgets.js';
+import { registerWindowSnapPresetRoutes } from './routes/windowSnapPresets.js';
 
 export interface BuildAppOptions {
   env: Env;
@@ -43,13 +51,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         : {
             level: env.LOG_LEVEL,
             redact: {
-              paths: [
-                'req.headers.authorization',
-                'req.headers.apikey',
-                'req.headers.cookie',
-                'req.body.body',
-                'req.body.settings',
-              ],
+              paths: [...REDACTED_LOG_PATHS],
               censor: '[REDACTED]',
             },
           },
@@ -128,6 +130,14 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerHabitRoutes(app);
   registerFocusRoutes(app);
   registerLayoutRoutes(app);
+  registerWidgetRoutes(app);
+  registerVoiceMacroRoutes(app);
+  registerWallpaperRoutes(app);
+  registerAgenticRoutes(app);
+  registerWindowSnapPresetRoutes(app);
+  registerQuickLaunchProfileRoutes(app);
+  registerHotkeyProfileRoutes(app);
+  registerAmbientAudioPresetRoutes(app);
   registerShortcutRoutes(app);
   registerBookmarkRoutes(app);
   registerStorageRoutes(app, env);

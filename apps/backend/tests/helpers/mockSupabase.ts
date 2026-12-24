@@ -32,6 +32,49 @@ export class InMemorySupabaseStore {
     habit_entries: [],
     focus_sessions: [],
     dashboard_layouts: [],
+    widget_catalog: [
+      {
+        key: 'system_stats',
+        display_name: 'System Stats',
+        category: 'system',
+        supported_modes: ['top_edge', 'overlay', 'fullscreen'],
+        schema_version: 1,
+        is_enabled: true,
+        sort_order: 90,
+        created_at: '2026-12-23T00:00:00.000Z',
+        updated_at: '2026-12-23T00:00:00.000Z',
+      },
+      {
+        key: 'agentic_ai_status',
+        display_name: 'Agentic AI Status',
+        category: 'ai',
+        supported_modes: ['top_edge', 'overlay', 'fullscreen'],
+        schema_version: 1,
+        is_enabled: true,
+        sort_order: 120,
+        created_at: '2026-12-23T00:00:00.000Z',
+        updated_at: '2026-12-23T00:00:00.000Z',
+      },
+      {
+        key: 'tasks',
+        display_name: 'Tasks',
+        category: 'productivity',
+        supported_modes: ['overlay', 'fullscreen'],
+        schema_version: 1,
+        is_enabled: true,
+        sort_order: 10,
+        created_at: '2026-12-23T00:00:00.000Z',
+        updated_at: '2026-12-23T00:00:00.000Z',
+      },
+    ],
+    voice_macros: [],
+    wallpapers: [],
+    agentic_workflows: [],
+    ide_integration_preferences: [],
+    window_snap_presets: [],
+    quick_launch_profiles: [],
+    hotkey_profiles: [],
+    ambient_audio_presets: [],
     shortcuts: [],
     bookmarks: [],
     sync_idempotency: [],
@@ -60,6 +103,7 @@ class MockQueryBuilder {
 
   private isOwned(row: Row): boolean {
     if (!this.currentUserId) return false;
+    if (this.table === 'widget_catalog') return true;
     if (this.table === 'profiles') return row.id === this.currentUserId;
     return row.user_id === this.currentUserId;
   }
@@ -146,6 +190,9 @@ class MockQueryBuilder {
     const now = new Date().toISOString();
 
     if (this.op === 'insert' && this.payload) {
+      if (this.table === 'widget_catalog') {
+        return { data: null, error: { code: '42501', message: 'widget_catalog is read-only' } };
+      }
       const ownerField = this.table === 'profiles' ? 'id' : 'user_id';
       if (this.payload[ownerField] !== this.currentUserId) {
         return { data: null, error: { code: '42501', message: 'RLS violation' } };
@@ -163,6 +210,9 @@ class MockQueryBuilder {
     }
 
     if (this.op === 'upsert' && this.payload) {
+      if (this.table === 'widget_catalog') {
+        return { data: null, error: { code: '42501', message: 'widget_catalog is read-only' } };
+      }
       const ownerField = this.table === 'profiles' ? 'id' : 'user_id';
       if (this.payload[ownerField] !== this.currentUserId) {
         return { data: null, error: { code: '42501', message: 'RLS violation' } };

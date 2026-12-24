@@ -1,0 +1,233 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PreferredToolArchitecture>x64</PreferredToolArchitecture>
+  </PropertyGroup>
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Profile|x64">
+      <Configuration>Profile</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{3F05AB83-7A8A-350E-AA3B-CF6F5DED80C7}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <Platform>x64</Platform>
+    <ProjectName>flutter_assemble</ProjectName>
+    <VCProjectUpgraderObjectName>NoUpgrade</VCProjectUpgraderObjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Profile|x64'" Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Utility</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+    <PlatformToolset>v145</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <_ProjectFileVersion>10.0.20506.1</_ProjectFileVersion>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+    <IntDir Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Midl>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">
+    <Midl>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Midl>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <OutputDirectory>$(ProjectDir)/$(IntDir)</OutputDirectory>
+      <HeaderFileName>%(Filename).h</HeaderFileName>
+      <TypeLibraryName>%(Filename).tlb</TypeLibraryName>
+      <InterfaceIdentifierFileName>%(Filename)_i.c</InterfaceIdentifierFileName>
+      <ProxyFileName>%(Filename)_p.c</ProxyFileName>
+    </Midl>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\Users\manthan\Desktop\dev projects\Orbit\build\CMakeFiles\a95469f3a9198ae1eb37eac42d03db19\flutter_windows.dll.rule">
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Generating C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_windows.dll, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_export.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_windows.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_messenger.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_plugin_registrar.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_texture_registrar.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/core_implementations.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/standard_codec.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/plugin_registrar.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/flutter_engine.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/flutter_view_controller.cc, _phony_</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">setlocal
+"C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -E env FLUTTER_ROOT=C:\Users\manthan\flutter "PROJECT_DIR=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows" FLUTTER_ROOT=C:\Users\manthan\flutter "FLUTTER_EPHEMERAL_DIR=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral" "PROJECT_DIR=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows" "FLUTTER_TARGET=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\lib\main.dart" DART_DEFINES=T1JCSVRfQkFDS0VORF9VUkw9aHR0cHM6Ly9vcmJpdC13bXIxLm9ucmVuZGVyLmNvbQ==,T1JCSVRfU1VQQUJBU0VfVVJMPWh0dHBzOi8vdG5zeGJ2dmFxcnRpbHdmb2NldnUuc3VwYWJhc2UuY28=,T1JCSVRfU1VQQUJBU0VfQU5PTl9LRVk9ZXlKaGJHY2lPaUpJVXpJMU5pSXNJblI1Y0NJNklrcFhWQ0o5LmV5SnBjM01pT2lKemRYQmhZbUZ6WlNJc0luSmxaaUk2SW5SdWMzaGlkblpoY1hKMGFXeDNabTlqWlhaMUlpd2ljbTlzWlNJNkltRnViMjRpTENKcFlYUWlPakUzT1RjNU5EUXdOeklzSW1WNGNDSTZNakV4TXpVeU1EQTNNbjAuaDdVQXNvaTQ4dGM4cmpTaFI5Tm9sTGZ6QmdaNmFtSHBCd085RFlYSENBMA==,RkxVVFRFUl9CVUlMRF9OQU1FPTEuMC4w,RkxVVFRFUl9CVUlMRF9OVU1CRVI9MQ==,RkxVVFRFUl9WRVJTSU9OPTMuNTAuMg==,RkxVVFRFUl9DSEFOTkVMPXN0YWJsZQ==,RkxVVFRFUl9HSVRfVVJMPWh0dHBzOi8vZ2l0aHViLmNvbS9mbHV0dGVyL2ZsdXR0ZXIuZ2l0,RkxVVFRFUl9GUkFNRVdPUktfUkVWSVNJT049N2JhMDVkZGY5Yg==,RkxVVFRFUl9FTkdJTkVfUkVWSVNJT049MjQzZmQ4OTM2Nw==,RkxVVFRFUl9EQVJUX1ZFUlNJT049My4xNC4y DART_OBFUSCATION=false TRACK_WIDGET_CREATION=true TREE_SHAKE_ICONS=false "PACKAGE_CONFIG=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\.dart_tool\package_config.json" C:/Users/manthan/flutter/packages/flutter_tools/bin/tool_backend.bat windows-x64 Debug
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.dll;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_export.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_messenger.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_plugin_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_texture_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\core_implementations.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\standard_codec.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\plugin_registrar.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_engine.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_view_controller.cc;C:\Users\manthan\Desktop\dev projects\Orbit\build\flutter\_phony_</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</LinkObjects>
+      <VerifyInputsAndOutputsExist Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</VerifyInputsAndOutputsExist>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">Generating C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_windows.dll, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_export.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_windows.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_messenger.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_plugin_registrar.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_texture_registrar.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/core_implementations.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/standard_codec.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/plugin_registrar.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/flutter_engine.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/flutter_view_controller.cc, _phony_</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">setlocal
+"C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -E env FLUTTER_ROOT=C:\Users\manthan\flutter "PROJECT_DIR=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows" FLUTTER_ROOT=C:\Users\manthan\flutter "FLUTTER_EPHEMERAL_DIR=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral" "PROJECT_DIR=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows" "FLUTTER_TARGET=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\lib\main.dart" DART_DEFINES=T1JCSVRfQkFDS0VORF9VUkw9aHR0cHM6Ly9vcmJpdC13bXIxLm9ucmVuZGVyLmNvbQ==,T1JCSVRfU1VQQUJBU0VfVVJMPWh0dHBzOi8vdG5zeGJ2dmFxcnRpbHdmb2NldnUuc3VwYWJhc2UuY28=,T1JCSVRfU1VQQUJBU0VfQU5PTl9LRVk9ZXlKaGJHY2lPaUpJVXpJMU5pSXNJblI1Y0NJNklrcFhWQ0o5LmV5SnBjM01pT2lKemRYQmhZbUZ6WlNJc0luSmxaaUk2SW5SdWMzaGlkblpoY1hKMGFXeDNabTlqWlhaMUlpd2ljbTlzWlNJNkltRnViMjRpTENKcFlYUWlPakUzT1RjNU5EUXdOeklzSW1WNGNDSTZNakV4TXpVeU1EQTNNbjAuaDdVQXNvaTQ4dGM4cmpTaFI5Tm9sTGZ6QmdaNmFtSHBCd085RFlYSENBMA==,RkxVVFRFUl9CVUlMRF9OQU1FPTEuMC4w,RkxVVFRFUl9CVUlMRF9OVU1CRVI9MQ==,RkxVVFRFUl9WRVJTSU9OPTMuNTAuMg==,RkxVVFRFUl9DSEFOTkVMPXN0YWJsZQ==,RkxVVFRFUl9HSVRfVVJMPWh0dHBzOi8vZ2l0aHViLmNvbS9mbHV0dGVyL2ZsdXR0ZXIuZ2l0,RkxVVFRFUl9GUkFNRVdPUktfUkVWSVNJT049N2JhMDVkZGY5Yg==,RkxVVFRFUl9FTkdJTkVfUkVWSVNJT049MjQzZmQ4OTM2Nw==,RkxVVFRFUl9EQVJUX1ZFUlNJT049My4xNC4y DART_OBFUSCATION=false TRACK_WIDGET_CREATION=true TREE_SHAKE_ICONS=false "PACKAGE_CONFIG=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\.dart_tool\package_config.json" C:/Users/manthan/flutter/packages/flutter_tools/bin/tool_backend.bat windows-x64 Profile
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.dll;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_export.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_messenger.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_plugin_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_texture_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\core_implementations.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\standard_codec.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\plugin_registrar.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_engine.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_view_controller.cc;C:\Users\manthan\Desktop\dev projects\Orbit\build\flutter\_phony_</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">false</LinkObjects>
+      <VerifyInputsAndOutputsExist Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">false</VerifyInputsAndOutputsExist>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Generating C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_windows.dll, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_export.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_windows.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_messenger.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_plugin_registrar.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/flutter_texture_registrar.h, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/core_implementations.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/standard_codec.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/plugin_registrar.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/flutter_engine.cc, C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/flutter_view_controller.cc, _phony_</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">setlocal
+"C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -E env FLUTTER_ROOT=C:\Users\manthan\flutter "PROJECT_DIR=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows" FLUTTER_ROOT=C:\Users\manthan\flutter "FLUTTER_EPHEMERAL_DIR=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral" "PROJECT_DIR=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows" "FLUTTER_TARGET=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\lib\main.dart" DART_DEFINES=T1JCSVRfQkFDS0VORF9VUkw9aHR0cHM6Ly9vcmJpdC13bXIxLm9ucmVuZGVyLmNvbQ==,T1JCSVRfU1VQQUJBU0VfVVJMPWh0dHBzOi8vdG5zeGJ2dmFxcnRpbHdmb2NldnUuc3VwYWJhc2UuY28=,T1JCSVRfU1VQQUJBU0VfQU5PTl9LRVk9ZXlKaGJHY2lPaUpJVXpJMU5pSXNJblI1Y0NJNklrcFhWQ0o5LmV5SnBjM01pT2lKemRYQmhZbUZ6WlNJc0luSmxaaUk2SW5SdWMzaGlkblpoY1hKMGFXeDNabTlqWlhaMUlpd2ljbTlzWlNJNkltRnViMjRpTENKcFlYUWlPakUzT1RjNU5EUXdOeklzSW1WNGNDSTZNakV4TXpVeU1EQTNNbjAuaDdVQXNvaTQ4dGM4cmpTaFI5Tm9sTGZ6QmdaNmFtSHBCd085RFlYSENBMA==,RkxVVFRFUl9CVUlMRF9OQU1FPTEuMC4w,RkxVVFRFUl9CVUlMRF9OVU1CRVI9MQ==,RkxVVFRFUl9WRVJTSU9OPTMuNTAuMg==,RkxVVFRFUl9DSEFOTkVMPXN0YWJsZQ==,RkxVVFRFUl9HSVRfVVJMPWh0dHBzOi8vZ2l0aHViLmNvbS9mbHV0dGVyL2ZsdXR0ZXIuZ2l0,RkxVVFRFUl9GUkFNRVdPUktfUkVWSVNJT049N2JhMDVkZGY5Yg==,RkxVVFRFUl9FTkdJTkVfUkVWSVNJT049MjQzZmQ4OTM2Nw==,RkxVVFRFUl9EQVJUX1ZFUlNJT049My4xNC4y DART_OBFUSCATION=false TRACK_WIDGET_CREATION=true TREE_SHAKE_ICONS=false "PACKAGE_CONFIG=C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\.dart_tool\package_config.json" C:/Users/manthan/flutter/packages/flutter_tools/bin/tool_backend.bat windows-x64 Release
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.dll;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_export.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_messenger.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_plugin_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_texture_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\core_implementations.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\standard_codec.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\plugin_registrar.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_engine.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_view_controller.cc;C:\Users\manthan\Desktop\dev projects\Orbit\build\flutter\_phony_</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkObjects>
+      <VerifyInputsAndOutputsExist Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</VerifyInputsAndOutputsExist>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\Users\manthan\Desktop\dev projects\Orbit\build\CMakeFiles\5a850b1de4854e4a5ffdb887ca4414a5\flutter_assemble.rule">
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|x64'"></Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">setlocal
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.dll;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_export.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_messenger.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_plugin_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_texture_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\core_implementations.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\standard_codec.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\plugin_registrar.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_engine.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_view_controller.cc;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\build\flutter\CMakeFiles\flutter_assemble</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</LinkObjects>
+      <VerifyInputsAndOutputsExist Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</VerifyInputsAndOutputsExist>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Profile|x64'"></Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">setlocal
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.dll;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_export.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_messenger.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_plugin_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_texture_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\core_implementations.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\standard_codec.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\plugin_registrar.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_engine.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_view_controller.cc;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\build\flutter\CMakeFiles\flutter_assemble</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">false</LinkObjects>
+      <VerifyInputsAndOutputsExist Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">false</VerifyInputsAndOutputsExist>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|x64'"></Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">setlocal
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.dll;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_export.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_windows.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_messenger.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_plugin_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\flutter_texture_registrar.h;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\core_implementations.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\standard_codec.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\plugin_registrar.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_engine.cc;C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\cpp_client_wrapper\flutter_view_controller.cc;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\build\flutter\CMakeFiles\flutter_assemble</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkObjects>
+      <VerifyInputsAndOutputsExist Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</VerifyInputsAndOutputsExist>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\CMakeLists.txt">
+      <UseUtf8Encoding>Always</UseUtf8Encoding>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Building Custom Rule C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">setlocal
+"C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" "-SC:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows" "-BC:/Users/manthan/Desktop/dev projects/Orbit/build" --check-stamp-file "C:/Users/manthan/Desktop/dev projects/Orbit/build/flutter/CMakeFiles/generate.stamp"
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\generated_config.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\build\flutter\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">Building Custom Rule C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">setlocal
+"C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" "-SC:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows" "-BC:/Users/manthan/Desktop/dev projects/Orbit/build" --check-stamp-file "C:/Users/manthan/Desktop/dev projects/Orbit/build/flutter/CMakeFiles/generate.stamp"
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\generated_config.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\build\flutter\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Profile|x64'">false</LinkObjects>
+      <Message Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Building Custom Rule C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/CMakeLists.txt</Message>
+      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">setlocal
+"C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" "-SC:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows" "-BC:/Users/manthan/Desktop/dev projects/Orbit/build" --check-stamp-file "C:/Users/manthan/Desktop/dev projects/Orbit/build/flutter/CMakeFiles/generate.stamp"
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal &amp; call :cmErrorLevel %errorlevel% &amp; goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd</Command>
+      <AdditionalInputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\apps\windows\windows\flutter\ephemeral\generated_config.cmake;%(AdditionalInputs)</AdditionalInputs>
+      <Outputs Condition="'$(Configuration)|$(Platform)'=='Release|x64'">C:\Users\manthan\Desktop\dev projects\Orbit\build\flutter\CMakeFiles\generate.stamp</Outputs>
+      <LinkObjects Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</LinkObjects>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="C:\Users\manthan\Desktop\dev projects\Orbit\build\flutter\CMakeFiles\flutter_assemble">
+    </None>
+  </ItemGroup>
+  <ItemGroup />
+  <ItemGroup>
+    <ProjectReference Include="C:\Users\manthan\Desktop\dev projects\Orbit\build\ZERO_CHECK.vcxproj">
+      <Project>{113EFD60-35CC-3D1A-9512-537D827C65AC}</Project>
+      <Name>ZERO_CHECK</Name>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

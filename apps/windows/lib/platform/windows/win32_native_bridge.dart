@@ -1,13 +1,14 @@
 import 'dart:ffi' hide Size;
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show PlatformDispatcher;
 import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:win32/win32.dart';
-import 'package:window_manager/legacy.dart';
+import 'package:window_manager/window_manager.dart';
 import 'windows_native_bridge.dart';
 
 class Win32NativeBridge implements WindowsNativeBridge {
@@ -15,56 +16,77 @@ class Win32NativeBridge implements WindowsNativeBridge {
   int _prevKernelTime = 0;
   int _prevUserTime = 0;
   bool _initialized = false;
+  Window? _window;
+
+  /// Tracks registered shortcuts in-process for collision detection.
+  final Map<String, String> _registeredHotkeys = {};
 
   static const _runKeyPath = r'Software\Microsoft\Windows\CurrentVersion\Run';
   static const _appRegName = 'OrbitCompanion';
 
+  Window? get _currentWindow => _window ??= WindowManager.instance.getCurrent();
+
+  double _safeDevicePixelRatio() {
+    try {
+      final view = PlatformDispatcher.instance.implicitView;
+      if (view != null && view.devicePixelRatio > 0) {
+        return view.devicePixelRatio;
+      }
+      final views = PlatformDispatcher.instance.views;
+      if (views.isNotEmpty && views.first.devicePixelRatio > 0) {
+        return views.first.devicePixelRatio;
+      }
+    } catch (_) {
+      // Fallback to 1.0 when running outside a bound Flutter view.
+    }
+    return 1.0;
+  }
+
   @override
   Future<void> initializeOverlay() async {
     if (_initialized) return;
-    await windowManager.ensureInitialized();
-    const options = WindowOptions(
-      size: Size(160, 22),
-      center: false,
-      backgroundColor: Color(0x00000000),
-      skipTaskbar: true,
-      titleBarStyle: TitleBarStyle.hidden,
-      alwaysOnTop: true,
-    );
-    await windowManager.waitUntilReadyToShow(options, () async {
-      await windowManager.setAsFrameless();
-      await windowManager.setAlwaysOnTop(true);
-      await windowManager.setSkipTaskbar(true);
-      await setOverlayMode(OverlayMode.indicator);
-    });
+    final window = _currentWindow;
+    if (window != null) {
+      window.setSize(OrbitOverlayWindowSizes.collapsedPill.toNative(), false);
+      window.backgroundColor = const Color(0x00000000).toNative();
+      window.isVisibleInTaskbar = false;
+      window.titleBarStyle = TitleBarStyle.hidden;
+      window.setFrameless(true);
+      window.isAlwaysOnTop = true;
+    }
+    await setOverlayMode(OverlayMode.indicator);
     _initialized = true;
   }
 
   @override
   Future<void> setOverlayMode(OverlayMode mode) async {
+    final window = _currentWindow;
+    if (window == null) return;
     if (mode == OverlayMode.hidden) {
-      await windowManager.hide();
+      window.hide();
       return;
     }
 
-    final monitor = await getPrimaryMonitorBounds();
-    if (mode == OverlayMode.indicator) {
-      const width = 160.0;
-      const height = 22.0;
-      final left = monitor.left + (monitor.width - width) / 2;
-      await windowManager.setSize(const Size(width, height));
-      await windowManager.setPosition(Offset(left, monitor.top));
-      await windowManager.setAlwaysOnTop(true);
-      await windowManager.show();
-    } else {
-      final width = (monitor.width - 64).clamp(720.0, 1180.0);
-      final height = (monitor.height - 96).clamp(520.0, 720.0);
-      final left = monitor.left + (monitor.width - width) / 2;
-      await windowManager.setSize(Size(width, height));
-      await windowManager.setPosition(Offset(left, monitor.top + 8));
-      await windowManager.setAlwaysOnTop(true);
-      await windowManager.show();
-      await windowManager.focus();
+    final physicalMonitor = await getPrimaryMonitorBounds();
+    final dpr = _safeDevicePixelRatio();
+    final logicalMonitor = Rect.fromLTWH(
+      physicalMonitor.left / dpr,
+      physicalMonitor.top / dpr,
+      physicalMonitor.width / dpr,
+      physicalMonitor.height / dpr,
+    );
+    final target = OrbitOverlayWindowSizes.rectForMode(mode, logicalMonitor);
+    if (target == null) {
+      window.hide();
+      return;
+    }
+
+    window.setSize(Size(target.width, target.height).toNative(), false);
+    window.position = Offset(target.left, target.top).toNative();
+    window.isAlwaysOnTop = true;
+    window.show();
+    if (mode == OverlayMode.dashboard || mode == OverlayMode.fullscreen) {
+      window.focus();
     }
   }
 
@@ -109,33 +131,55 @@ class Win32NativeBridge implements WindowsNativeBridge {
   @override
   Future<Rect?> getWindowBounds() async {
     try {
-      return await windowManager.getBounds();
+      return _currentWindow?.bounds.toRect();
     } catch (_) {
       return null;
     }
   }
 
   @override
-  Future<bool> isFullscreenForegroundAppActive() async {
+  Future<FullscreenCheckResult> checkThirdPartyFullscreen({
+    required int selfPid,
+    int? selfHwnd,
+  }) async {
     final hwnd = GetForegroundWindow();
-    if (hwnd.isNull) return false;
+    if (hwnd.isNull) {
+      return const FullscreenCheckResult(
+        isThirdPartyFullscreen: false,
+        isSelfWindow: false,
+      );
+    }
 
     final pidPtr = calloc<DWORD>();
     final winRect = calloc<RECT>();
     final mi = calloc<MONITORINFO>();
     try {
       GetWindowThreadProcessId(hwnd, pidPtr);
-      if (pidPtr.value == GetCurrentProcessId()) {
-        return false;
+      final fgPid = pidPtr.value;
+      final fgHwnd = hwnd.address;
+
+      // Never self-hide when Orbit's own window (including Full-Screen Mode) is active.
+      final isSelf = fgPid == selfPid || (selfHwnd != null && fgHwnd == selfHwnd);
+      if (isSelf) {
+        return FullscreenCheckResult(
+          isThirdPartyFullscreen: false,
+          isSelfWindow: true,
+          foregroundPid: fgPid,
+          foregroundHwnd: fgHwnd,
+        );
       }
 
       final style = GetWindowLongPtr(hwnd, GWL_STYLE).value;
       final hasCaption = (style & WS_CAPTION) == WS_CAPTION;
 
-      if (!GetWindowRect(hwnd, winRect).value) return false;
+      if (!GetWindowRect(hwnd, winRect).value) {
+        return const FullscreenCheckResult.unavailable();
+      }
       final hMonitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
       mi.ref.cbSize = sizeOf<MONITORINFO>();
-      if (!GetMonitorInfo(hMonitor, mi)) return false;
+      if (!GetMonitorInfo(hMonitor, mi)) {
+        return const FullscreenCheckResult.unavailable();
+      }
 
       final mon = mi.ref.rcMonitor;
       final coversMonitor = winRect.ref.left <= mon.left &&
@@ -143,12 +187,25 @@ class Win32NativeBridge implements WindowsNativeBridge {
           winRect.ref.right >= mon.right &&
           winRect.ref.bottom >= mon.bottom;
 
-      return coversMonitor && !hasCaption;
+      return FullscreenCheckResult(
+        isThirdPartyFullscreen: coversMonitor && !hasCaption,
+        isSelfWindow: false,
+        foregroundPid: fgPid,
+        foregroundHwnd: fgHwnd,
+      );
     } finally {
       calloc.free(pidPtr);
       calloc.free(winRect);
       calloc.free(mi);
     }
+  }
+
+  @override
+  Future<bool> isFullscreenForegroundAppActive() async {
+    final result = await checkThirdPartyFullscreen(
+      selfPid: GetCurrentProcessId(),
+    );
+    return result.isThirdPartyFullscreen;
   }
 
   @override
@@ -226,6 +283,32 @@ class Win32NativeBridge implements WindowsNativeBridge {
       calloc.free(hKeyPtr);
       calloc.free(subKey);
       calloc.free(valueName);
+    }
+  }
+
+  @override
+  Future<PowerStatus> getPowerStatus() async {
+    final status = calloc<SYSTEM_POWER_STATUS>();
+    try {
+      if (!GetSystemPowerStatus(status).value) {
+        return const PowerStatus.unavailable();
+      }
+      final acLine = status.ref.ACLineStatus;
+      final batteryFlag = status.ref.BatteryFlag;
+      final batteryPct = status.ref.BatteryLifePercent;
+      final saverFlag = status.ref.SystemStatusFlag;
+      if (acLine == 255) {
+        return const PowerStatus.unavailable();
+      }
+      return PowerStatus(
+        isOnAc: acLine == 1,
+        isCharging: batteryFlag != 255 && (batteryFlag & 8) == 8,
+        batteryPercent: batteryPct == 255 ? null : batteryPct.clamp(0, 100),
+        isPowerSaver: saverFlag == 1,
+        isAvailable: true,
+      );
+    } finally {
+      calloc.free(status);
     }
   }
 
@@ -330,6 +413,214 @@ class Win32NativeBridge implements WindowsNativeBridge {
   Future<bool> setClipboardText(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     return true;
+  }
+
+  @override
+  Future<WindowSnapResult> applyWindowSnapPreset(WindowSnapPreset preset) async {
+    if (!preset.zone.isValid) {
+      return const WindowSnapResult(
+        status: NativeCapabilityStatus.error,
+        message: 'Invalid window snap zone fractions.',
+      );
+    }
+    final window = _currentWindow;
+    if (window == null) {
+      return const WindowSnapResult(
+        status: NativeCapabilityStatus.unavailable,
+        message: 'Active Orbit window handle is unavailable.',
+      );
+    }
+    final monitor = await getPrimaryMonitorBounds();
+    final bounds = Rect.fromLTWH(
+      monitor.left + monitor.width * preset.zone.xFraction,
+      monitor.top + monitor.height * preset.zone.yFraction,
+      monitor.width * preset.zone.widthFraction,
+      monitor.height * preset.zone.heightFraction,
+    );
+    try {
+      window.setSize(Size(bounds.width, bounds.height).toNative(), false);
+      window.position = Offset(bounds.left, bounds.top).toNative();
+      return WindowSnapResult(
+        status: NativeCapabilityStatus.available,
+        appliedBounds: bounds,
+      );
+    } catch (_) {
+      return const WindowSnapResult(
+        status: NativeCapabilityStatus.permissionDenied,
+        message: 'Unable to reposition window.',
+      );
+    }
+  }
+
+  @override
+  Future<VirtualDesktopState> getVirtualDesktops() async {
+    // Public Windows APIs do not expose full virtual desktop enumeration/switching
+    // safely across builds; undocumented COM interfaces may break on updates.
+    return const VirtualDesktopState.unavailable(
+      message: 'Virtual desktop API is unavailable on this Windows build.',
+    );
+  }
+
+  @override
+  Future<NativeCapabilityStatus> switchVirtualDesktop(int index) async {
+    return NativeCapabilityStatus.unavailable;
+  }
+
+  @override
+  Future<HotkeyRegistrationResult> registerGlobalHotkey({
+    required String id,
+    required String shortcut,
+  }) async {
+    final trimmed = shortcut.trim();
+    if (id.trim().isEmpty || trimmed.isEmpty) {
+      return HotkeyRegistrationResult(
+        id: id,
+        shortcut: shortcut,
+        status: HotkeyStatus.invalid,
+        message: 'Hotkey id and shortcut must be non-empty.',
+      );
+    }
+    if (isReservedOsShortcut(trimmed)) {
+      return HotkeyRegistrationResult(
+        id: id,
+        shortcut: trimmed,
+        status: HotkeyStatus.reserved,
+        message: 'Shortcut is reserved by Windows and cannot be registered.',
+      );
+    }
+    final normalized = normalizeShortcutKey(trimmed);
+    for (final entry in _registeredHotkeys.entries) {
+      if (entry.key != id && entry.value == normalized) {
+        return HotkeyRegistrationResult(
+          id: id,
+          shortcut: trimmed,
+          status: HotkeyStatus.conflict,
+          message: 'Shortcut conflicts with existing hotkey "${entry.key}".',
+        );
+      }
+    }
+    // OS-level RegisterHotKey hook requires a dedicated native WndProc message pump;
+    // return unavailable rather than fabricating active system-wide registration.
+    return HotkeyRegistrationResult(
+      id: id,
+      shortcut: trimmed,
+      status: HotkeyStatus.unavailable,
+      message: 'Native global hotkey message hook is not yet attached.',
+    );
+  }
+
+  @override
+  Future<bool> unregisterGlobalHotkey(String id) async {
+    return _registeredHotkeys.remove(id) != null;
+  }
+
+  @override
+  Future<FocusAssistState> getFocusAssist() async {
+    return const FocusAssistState.unavailable(
+      message: 'Focus Assist query API is unavailable on this Windows build.',
+    );
+  }
+
+  @override
+  Future<FocusAssistState> setFocusAssist(FocusAssistMode mode) async {
+    return const FocusAssistState.unavailable(
+      message: 'Focus Assist control API is unavailable on this Windows build.',
+    );
+  }
+
+  @override
+  Future<DisplayControlState> getDisplayControls() async {
+    return const DisplayControlState.unavailable(
+      message: 'Display DDC/CI / WMI controls are unavailable.',
+    );
+  }
+
+  @override
+  Future<DisplayControlState> setDisplayBrightness(int percent) async {
+    if (percent < 0 || percent > 100) {
+      return const DisplayControlState(
+        status: NativeCapabilityStatus.error,
+        brightnessAvailable: false,
+        nightLightAvailable: false,
+        message: 'Brightness must be between 0 and 100.',
+      );
+    }
+    return const DisplayControlState.unavailable(
+      message: 'Monitor brightness control is unavailable.',
+    );
+  }
+
+  @override
+  Future<DisplayControlState> setNightLight(bool enabled) async {
+    return const DisplayControlState.unavailable(
+      message: 'Windows Night Light control API is unavailable.',
+    );
+  }
+
+  @override
+  Future<IdleStatus> getIdleStatus() async {
+    final info = calloc<LASTINPUTINFO>();
+    try {
+      info.ref.cbSize = sizeOf<LASTINPUTINFO>();
+      if (!GetLastInputInfo(info)) {
+        return IdleStatus(isAvailable: false, capturedAt: DateTime.now());
+      }
+      final tickNow = GetTickCount() & 0xFFFFFFFF;
+      final lastInput = info.ref.dwTime & 0xFFFFFFFF;
+      final elapsedMs = (tickNow - lastInput) & 0xFFFFFFFF;
+      return IdleStatus(
+        isAvailable: true,
+        idleSeconds: elapsedMs ~/ 1000,
+        capturedAt: DateTime.now(),
+      );
+    } finally {
+      calloc.free(info);
+    }
+  }
+
+  @override
+  Future<MicCaptureState> checkMicrophoneAvailability() async {
+    // Exact STT engine/provider remains an open decision in spec.md.
+    return MicCaptureState.unavailable;
+  }
+
+  @override
+  Future<VoiceCaptureResult> startVoiceCapture() async {
+    return const VoiceCaptureResult(
+      state: MicCaptureState.unavailable,
+      message: 'Voice STT engine is not yet configured.',
+    );
+  }
+
+  @override
+  Future<VoiceCaptureResult> stopVoiceCapture() async {
+    return const VoiceCaptureResult(
+      state: MicCaptureState.unavailable,
+      message: 'Voice STT engine is not yet configured.',
+    );
+  }
+
+  @override
+  Future<void> cancelVoiceCapture() async {}
+
+  @override
+  Future<List<DetectedIdeStatus>> detectAgenticIdes({
+    Duration maxSignalAge = const Duration(seconds: 60),
+  }) async {
+    // Read-only safe placeholder: never inspect IDE credentials, tokens, or source code.
+    return const [
+      DetectedIdeStatus(
+        source: 'antigravity',
+        isRunning: false,
+        state: AgenticTaskState.unknown,
+        swarmState: AgenticTaskState.unknown,
+      ),
+      DetectedIdeStatus(
+        source: 'claude_code',
+        isRunning: false,
+        state: AgenticTaskState.unknown,
+      ),
+    ];
   }
 
   @override

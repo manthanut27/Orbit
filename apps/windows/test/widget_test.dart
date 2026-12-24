@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -127,7 +127,7 @@ void main() {
       await tester.tap(find.text('Ask'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Approve Desktop Action?'), findsOneWidget);
+      expect(find.text('Approve Desktop Action'), findsOneWidget);
       expect(find.text('media_control'), findsOneWidget);
       expect(find.text('playPause'), findsOneWidget);
 

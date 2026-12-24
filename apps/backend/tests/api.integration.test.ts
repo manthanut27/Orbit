@@ -286,4 +286,254 @@ describe('Orbit Backend Integration Tests', () => {
     });
     expect(forbiddenDownload.statusCode).toBe(403);
   });
+
+  it('serves read-only widget catalog and filters layouts by mode', async () => {
+    const auth = { authorization: 'Bearer token-user-a' };
+
+    const unauthCatalog = await app.inject({ method: 'GET', url: '/v1/widgets/catalog' });
+    expect(unauthCatalog.statusCode).toBe(401);
+
+    const catalogRes = await app.inject({
+      method: 'GET',
+      url: '/v1/widgets/catalog?mode=fullscreen',
+      headers: auth,
+    });
+    expect(catalogRes.statusCode).toBe(200);
+    expect(catalogRes.json().items.length).toBeGreaterThanOrEqual(2);
+
+    // Client writes to widget catalog must not exist
+    const postCatalog = await app.inject({
+      method: 'POST',
+      url: '/v1/widgets/catalog',
+      headers: auth,
+      payload: { key: 'bad_widget' },
+    });
+    expect(postCatalog.statusCode).toBe(404);
+
+    // Create overlay & fullscreen layouts and filter by mode
+    const overlayCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/layouts',
+      headers: auth,
+      payload: { name: 'Overlay', mode: 'overlay', is_default: true, layout: { widgets: [] } },
+    });
+    const overlayId = overlayCreate.json().item.id as string;
+
+    const fsCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/layouts',
+      headers: auth,
+      payload: { name: 'Focus WS', mode: 'fullscreen', is_default: false, layout: { widgets: [] } },
+    });
+    const fsId = fsCreate.json().item.id as string;
+
+    // Setting fullscreen layout default via PATCH must NOT clear overlay default
+    const patchFs = await app.inject({
+      method: 'PATCH',
+      url: `/v1/layouts/${fsId}`,
+      headers: auth,
+      payload: { is_default: true },
+    });
+    expect(patchFs.statusCode).toBe(200);
+    expect(patchFs.json().item.is_default).toBe(true);
+
+    const overlayList = await app.inject({
+      method: 'GET',
+      url: '/v1/layouts?mode=overlay',
+      headers: auth,
+    });
+    expect(overlayList.json().items.find((l: { id: string }) => l.id === overlayId).is_default).toBe(true);
+
+    const fsOnly = await app.inject({
+      method: 'GET',
+      url: '/v1/layouts?mode=fullscreen',
+      headers: auth,
+    });
+    expect(fsOnly.statusCode).toBe(200);
+    expect(fsOnly.json().items).toHaveLength(1);
+    expect(fsOnly.json().items[0].name).toBe('Focus WS');
+  });
+
+  it('supports CRUD, RLS isolation, and safety validation for Phase 2 Orbit routes', async () => {
+    const authA = { authorization: 'Bearer token-user-a' };
+    const authB = { authorization: 'Bearer token-user-b' };
+
+    // Voice macros: requires_confirmation: false must fail validation
+    const badMacro = await app.inject({
+      method: 'POST',
+      url: '/v1/voice-macros',
+      headers: authA,
+      payload: {
+        name: 'Unsafe',
+        trigger_phrase: 'run now',
+        action_category: 'allowlisted_tool',
+        requires_confirmation: false,
+      },
+    });
+    expect(badMacro.statusCode).toBe(400);
+
+    const macroRes = await app.inject({
+      method: 'POST',
+      url: '/v1/voice-macros',
+      headers: authA,
+      payload: {
+        name: 'Focus Prompt',
+        trigger_phrase: 'plan sprint',
+        action_category: 'ide_prompt_template',
+        target_ide: 'antigravity',
+        payload: { template: 'Draft sprint tasks' },
+      },
+    });
+    expect(macroRes.statusCode).toBe(201);
+    const macroId = macroRes.json().item.id as string;
+
+    // Cross-user isolation on voice macros
+    const listMacrosB = await app.inject({ method: 'GET', url: '/v1/voice-macros', headers: authB });
+    expect(listMacrosB.json().items).toHaveLength(0);
+    const patchMacroB = await app.inject({
+      method: 'PATCH',
+      url: `/v1/voice-macros/${macroId}`,
+      headers: authB,
+      payload: { name: 'Hijacked' },
+    });
+    expect(patchMacroB.statusCode).toBe(404);
+
+    // Wallpapers: opt-in signed upload checks + metadata CRUD
+    const badMime = await app.inject({
+      method: 'POST',
+      url: '/v1/wallpapers/upload-url',
+      headers: authA,
+      payload: {
+        fileName: 'bad.exe',
+        mimeType: 'application/x-msdownload',
+        fileSizeBytes: 1024,
+        consent: true,
+      },
+    });
+    expect(badMime.statusCode).toBe(400);
+
+    const noConsent = await app.inject({
+      method: 'POST',
+      url: '/v1/wallpapers/upload-url',
+      headers: authA,
+      payload: {
+        fileName: 'loop.mp4',
+        mimeType: 'video/mp4',
+        fileSizeBytes: 1024,
+        consent: false,
+      },
+    });
+    expect(noConsent.statusCode).toBe(400);
+
+    const uploadUrlRes = await app.inject({
+      method: 'POST',
+      url: '/v1/wallpapers/upload-url',
+      headers: authA,
+      payload: {
+        fileName: 'loop.mp4',
+        mimeType: 'video/mp4',
+        fileSizeBytes: 2048,
+        consent: true,
+      },
+    });
+    expect(uploadUrlRes.statusCode).toBe(200);
+    expect(uploadUrlRes.json().bucket).toBe('orbit-wallpapers');
+    expect(uploadUrlRes.json().path).toBe('11111111-1111-4111-8111-111111111111/loop.mp4');
+
+    const wpRes = await app.inject({
+      method: 'POST',
+      url: '/v1/wallpapers',
+      headers: authA,
+      payload: { name: 'Obsidian Loop', media_type: 'video_loop', source_kind: 'local_only' },
+    });
+    expect(wpRes.statusCode).toBe(201);
+
+    // Agentic workflows & IDE preferences
+    const wfRes = await app.inject({
+      method: 'POST',
+      url: '/v1/agentic/workflows',
+      headers: authA,
+      payload: {
+        name: 'PR Review',
+        trigger_ide_scope: 'antigravity',
+        definition: { steps: [{ id: 's1', title: 'Inspect diff', kind: 'checklist', payload: {} }] },
+      },
+    });
+    expect(wfRes.statusCode).toBe(201);
+
+    const badIdePref = await app.inject({
+      method: 'PUT',
+      url: '/v1/agentic/ide-preferences',
+      headers: authA,
+      payload: { ide_key: 'antigravity', prompt_handoff_confirmation: false },
+    });
+    expect(badIdePref.statusCode).toBe(400);
+
+    const idePrefRes = await app.inject({
+      method: 'PUT',
+      url: '/v1/agentic/ide-preferences',
+      headers: authA,
+      payload: { ide_key: 'antigravity', swarm_indicator_enabled: true, hook_mode: 'status_file' },
+    });
+    expect(idePrefRes.statusCode).toBe(200);
+
+    // Window snap presets, quick-launch profiles, hotkey profiles, ambient audio presets
+    const snapRes = await app.inject({
+      method: 'POST',
+      url: '/v1/window-snap-presets',
+      headers: authA,
+      payload: {
+        name: 'Split 50/50',
+        zones: [{ id: 'left', monitorIndex: 0, x: 0, y: 0, width: 0.5, height: 1 }],
+      },
+    });
+    expect(snapRes.statusCode).toBe(201);
+
+    const badLaunch = await app.inject({
+      method: 'POST',
+      url: '/v1/quick-launch-profiles',
+      headers: authA,
+      payload: {
+        name: 'Unsafe',
+        items: [{ type: 'app', label: 'Shell', target: 'powershell -command ls' }],
+      },
+    });
+    expect(badLaunch.statusCode).toBe(400);
+
+    const launchRes = await app.inject({
+      method: 'POST',
+      url: '/v1/quick-launch-profiles',
+      headers: authA,
+      payload: {
+        name: 'Dev Stack',
+        linked_mode: 'fullscreen',
+        items: [{ type: 'url', label: 'Docs', target: 'https://flutter.dev' }],
+      },
+    });
+    expect(launchRes.statusCode).toBe(201);
+
+    const badHotkey = await app.inject({
+      method: 'POST',
+      url: '/v1/hotkey-profiles',
+      headers: authA,
+      payload: { name: 'Bad Keys', bindings: { toggle: 'Win+L' } },
+    });
+    expect(badHotkey.statusCode).toBe(400);
+
+    const hotkeyRes = await app.inject({
+      method: 'POST',
+      url: '/v1/hotkey-profiles',
+      headers: authA,
+      payload: { name: 'Default Keys', bindings: { toggle_overlay: 'Ctrl+Shift+O' }, is_active: true },
+    });
+    expect(hotkeyRes.statusCode).toBe(201);
+
+    const audioRes = await app.inject({
+      method: 'POST',
+      url: '/v1/ambient-audio-presets',
+      headers: authA,
+      payload: { name: 'Rain', mix: [{ trackId: 'rain_light', volume: 0.6, enabled: true }] },
+    });
+    expect(audioRes.statusCode).toBe(201);
+  });
 });

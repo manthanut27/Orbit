@@ -104,7 +104,17 @@ class OrbitApiClient {
       );
     }
 
-    final decoded = res.body.isEmpty ? <String, dynamic>{} : jsonDecode(res.body) as Map<String, dynamic>;
+    Map<String, dynamic> decoded;
+    if (res.body.isEmpty) {
+      decoded = <String, dynamic>{};
+    } else {
+      try {
+        final raw = jsonDecode(res.body);
+        decoded = raw is Map<String, dynamic> ? raw : <String, dynamic>{};
+      } on FormatException {
+        decoded = <String, dynamic>{};
+      }
+    }
 
     if (res.statusCode >= 400) {
       final errObj = decoded['error'] as Map<String, dynamic>?;

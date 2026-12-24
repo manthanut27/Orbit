@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from '../src/config/env.js';
-import { AppError, formatErrorEnvelope } from '../src/lib/errors.js';
+import { AppError, formatErrorEnvelope, redactSensitiveDetails } from '../src/lib/errors.js';
+import {
+  isReservedOsShortcut,
+  isSafeQuickLaunchTarget,
+  WALLPAPER_MAX_BYTES,
+  wallpaperUploadUrlRequestSchema,
+} from '../src/schemas/orbitFeatures.js';
 import { extractBearerToken } from '../src/plugins/auth.js';
 import { computeAnalyticsSummary } from '../src/routes/focus.js';
 import { isSafePublicHttpUrl } from '../src/routes/research.js';
@@ -43,6 +49,81 @@ describe('auth & error helpers', () => {
         requestId: 'req-1',
       },
     });
+  });
+
+  it('redacts secrets, tokens, audio, transcripts, and clipboard details from error envelopes', () => {
+    const redacted = redactSensitiveDetails({
+      field: 'title',
+      geminiApiKey: 'AIza-secret',
+      authorization: 'Bearer abc',
+      audio: 'base64-bytes',
+      transcript: 'private speech',
+      clipboard: 'copied password',
+      nested: { token: 'refresh-123', safe: 'ok' },
+    });
+    expect(redacted).toEqual({
+      field: 'title',
+      geminiApiKey: '[REDACTED]',
+      authorization: '[REDACTED]',
+      audio: '[REDACTED]',
+      transcript: '[REDACTED]',
+      clipboard: '[REDACTED]',
+      nested: { token: '[REDACTED]', safe: 'ok' },
+    });
+  });
+});
+
+describe('orbit feature validation helpers', () => {
+  it('rejects unsafe quick-launch targets and allows safe ones', () => {
+    expect(isSafeQuickLaunchTarget('url', 'https://example.com')).toBe(true);
+    expect(isSafeQuickLaunchTarget('url', 'javascript:alert(1)')).toBe(false);
+    expect(isSafeQuickLaunchTarget('app', 'C:\\Program Files\\App\\app.exe')).toBe(true);
+    expect(isSafeQuickLaunchTarget('app', 'powershell -command whoami')).toBe(false);
+    expect(isSafeQuickLaunchTarget('folder', 'C:\\Users\\demo\\..\\secret')).toBe(false);
+  });
+
+  it('rejects reserved OS shortcuts', () => {
+    expect(isReservedOsShortcut('Ctrl+Alt+Delete')).toBe(true);
+    expect(isReservedOsShortcut('Win+L')).toBe(true);
+    expect(isReservedOsShortcut('Ctrl+Shift+O')).toBe(false);
+  });
+
+  it('validates wallpaper upload consent, MIME, and max byte size', () => {
+    expect(
+      wallpaperUploadUrlRequestSchema.safeParse({
+        fileName: 'loop.mp4',
+        mimeType: 'video/mp4',
+        fileSizeBytes: 1024,
+        consent: true,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      wallpaperUploadUrlRequestSchema.safeParse({
+        fileName: 'loop.mp4',
+        mimeType: 'video/mp4',
+        fileSizeBytes: 1024,
+        consent: false,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      wallpaperUploadUrlRequestSchema.safeParse({
+        fileName: 'malware.exe',
+        mimeType: 'application/x-msdownload',
+        fileSizeBytes: 1024,
+        consent: true,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      wallpaperUploadUrlRequestSchema.safeParse({
+        fileName: 'huge.mp4',
+        mimeType: 'video/mp4',
+        fileSizeBytes: WALLPAPER_MAX_BYTES + 1,
+        consent: true,
+      }).success,
+    ).toBe(false);
   });
 });
 

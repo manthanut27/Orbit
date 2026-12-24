@@ -1,0 +1,578 @@
+{
+	"artifacts" : 
+	[
+		{
+			"path" : "runner/Profile/orbit_windows.exe"
+		},
+		{
+			"path" : "runner/Profile/orbit_windows.pdb"
+		}
+	],
+	"backtrace" : 1,
+	"backtraceGraph" : 
+	{
+		"commands" : 
+		[
+			"add_executable",
+			"install",
+			"target_link_libraries",
+			"include",
+			"add_dependencies",
+			"target_compile_options",
+			"apply_standard_settings",
+			"target_compile_definitions",
+			"add_definitions",
+			"target_include_directories",
+			"target_compile_features"
+		],
+		"files" : 
+		[
+			"runner/CMakeLists.txt",
+			"CMakeLists.txt",
+			"flutter/generated_plugins.cmake",
+			"flutter/CMakeLists.txt"
+		],
+		"nodes" : 
+		[
+			{
+				"file" : 0
+			},
+			{
+				"command" : 0,
+				"file" : 0,
+				"line" : 9,
+				"parent" : 0
+			},
+			{
+				"file" : 1
+			},
+			{
+				"command" : 1,
+				"file" : 1,
+				"line" : 75,
+				"parent" : 2
+			},
+			{
+				"command" : 2,
+				"file" : 0,
+				"line" : 35,
+				"parent" : 0
+			},
+			{
+				"command" : 2,
+				"file" : 0,
+				"line" : 36,
+				"parent" : 0
+			},
+			{
+				"command" : 3,
+				"file" : 1,
+				"line" : 58,
+				"parent" : 2
+			},
+			{
+				"file" : 2,
+				"parent" : 6
+			},
+			{
+				"command" : 2,
+				"file" : 2,
+				"line" : 18,
+				"parent" : 7
+			},
+			{
+				"command" : 2,
+				"file" : 2,
+				"line" : 18,
+				"parent" : 7
+			},
+			{
+				"file" : 3
+			},
+			{
+				"command" : 2,
+				"file" : 3,
+				"line" : 39,
+				"parent" : 10
+			},
+			{
+				"command" : 4,
+				"file" : 0,
+				"line" : 40,
+				"parent" : 0
+			},
+			{
+				"command" : 6,
+				"file" : 0,
+				"line" : 21,
+				"parent" : 0
+			},
+			{
+				"command" : 5,
+				"file" : 1,
+				"line" : 42,
+				"parent" : 13
+			},
+			{
+				"command" : 5,
+				"file" : 1,
+				"line" : 43,
+				"parent" : 13
+			},
+			{
+				"command" : 7,
+				"file" : 0,
+				"line" : 24,
+				"parent" : 0
+			},
+			{
+				"command" : 7,
+				"file" : 0,
+				"line" : 28,
+				"parent" : 0
+			},
+			{
+				"command" : 7,
+				"file" : 0,
+				"line" : 25,
+				"parent" : 0
+			},
+			{
+				"command" : 7,
+				"file" : 0,
+				"line" : 26,
+				"parent" : 0
+			},
+			{
+				"command" : 7,
+				"file" : 0,
+				"line" : 27,
+				"parent" : 0
+			},
+			{
+				"command" : 7,
+				"file" : 0,
+				"line" : 31,
+				"parent" : 0
+			},
+			{
+				"command" : 8,
+				"file" : 1,
+				"line" : 33,
+				"parent" : 2
+			},
+			{
+				"command" : 7,
+				"file" : 1,
+				"line" : 44,
+				"parent" : 13
+			},
+			{
+				"command" : 9,
+				"file" : 0,
+				"line" : 37,
+				"parent" : 0
+			},
+			{
+				"command" : 10,
+				"file" : 1,
+				"line" : 41,
+				"parent" : 13
+			}
+		]
+	},
+	"codemodelVersion" : 
+	{
+		"major" : 2,
+		"minor" : 10
+	},
+	"compileDependencies" : 
+	[
+		{
+			"backtrace" : 4,
+			"id" : "flutter::@2bb09fbb03a373b2cb34"
+		},
+		{
+			"backtrace" : 4,
+			"id" : "flutter_wrapper_app::@2bb09fbb03a373b2cb34"
+		},
+		{
+			"backtrace" : 8,
+			"id" : "app_links_plugin::@a8b0f994486ec5bd9e7e"
+		},
+		{
+			"backtrace" : 9,
+			"id" : "url_launcher_windows_plugin::@82e8e937a0da8e6132e4"
+		}
+	],
+	"compileGroups" : 
+	[
+		{
+			"compileCommandFragments" : 
+			[
+				{
+					"fragment" : "/DWIN32 /D_WINDOWS /W3 /GR /EHsc /MD /O2 /Ob2 /DNDEBUG -std:c++17"
+				},
+				{
+					"backtrace" : 14,
+					"fragment" : "/W4"
+				},
+				{
+					"backtrace" : 14,
+					"fragment" : "/WX"
+				},
+				{
+					"backtrace" : 14,
+					"fragment" : "/wd4100"
+				},
+				{
+					"backtrace" : 15,
+					"fragment" : "/EHsc"
+				}
+			],
+			"defines" : 
+			[
+				{
+					"backtrace" : 16,
+					"define" : "FLUTTER_VERSION=\"1.0.0+1\""
+				},
+				{
+					"backtrace" : 17,
+					"define" : "FLUTTER_VERSION_BUILD=1"
+				},
+				{
+					"backtrace" : 18,
+					"define" : "FLUTTER_VERSION_MAJOR=1"
+				},
+				{
+					"backtrace" : 19,
+					"define" : "FLUTTER_VERSION_MINOR=0"
+				},
+				{
+					"backtrace" : 20,
+					"define" : "FLUTTER_VERSION_PATCH=0"
+				},
+				{
+					"backtrace" : 21,
+					"define" : "NOMINMAX"
+				},
+				{
+					"backtrace" : 22,
+					"define" : "UNICODE"
+				},
+				{
+					"backtrace" : 23,
+					"define" : "_HAS_EXCEPTIONS=0"
+				},
+				{
+					"backtrace" : 22,
+					"define" : "_UNICODE"
+				}
+			],
+			"includes" : 
+			[
+				{
+					"backtrace" : 24,
+					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/include"
+				},
+				{
+					"backtrace" : 8,
+					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/.plugin_symlinks/app_links/windows/include"
+				},
+				{
+					"backtrace" : 9,
+					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows/include"
+				}
+			],
+			"language" : "CXX",
+			"languageStandard" : 
+			{
+				"backtraces" : 
+				[
+					25
+				],
+				"standard" : "17"
+			},
+			"sourceIndexes" : 
+			[
+				0,
+				1,
+				2,
+				3,
+				4
+			]
+		},
+		{
+			"compileCommandFragments" : 
+			[
+				{
+					"fragment" : "-DWIN32"
+				}
+			],
+			"defines" : 
+			[
+				{
+					"backtrace" : 16,
+					"define" : "FLUTTER_VERSION=\"1.0.0+1\""
+				},
+				{
+					"backtrace" : 17,
+					"define" : "FLUTTER_VERSION_BUILD=1"
+				},
+				{
+					"backtrace" : 18,
+					"define" : "FLUTTER_VERSION_MAJOR=1"
+				},
+				{
+					"backtrace" : 19,
+					"define" : "FLUTTER_VERSION_MINOR=0"
+				},
+				{
+					"backtrace" : 20,
+					"define" : "FLUTTER_VERSION_PATCH=0"
+				},
+				{
+					"backtrace" : 21,
+					"define" : "NOMINMAX"
+				},
+				{
+					"backtrace" : 22,
+					"define" : "UNICODE"
+				},
+				{
+					"backtrace" : 23,
+					"define" : "_HAS_EXCEPTIONS=0"
+				},
+				{
+					"backtrace" : 22,
+					"define" : "_UNICODE"
+				}
+			],
+			"includes" : 
+			[
+				{
+					"backtrace" : 24,
+					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral"
+				},
+				{
+					"backtrace" : 4,
+					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/cpp_client_wrapper/include"
+				},
+				{
+					"backtrace" : 8,
+					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/.plugin_symlinks/app_links/windows/include"
+				},
+				{
+					"backtrace" : 9,
+					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows/include"
+				}
+			],
+			"language" : "RC",
+			"sourceIndexes" : 
+			[
+				5
+			]
+		}
+	],
+	"dependencies" : 
+	[
+		{
+			"backtrace" : 4,
+			"id" : "flutter_wrapper_app::@2bb09fbb03a373b2cb34"
+		},
+		{
+			"backtrace" : 12,
+			"id" : "flutter_assemble::@2bb09fbb03a373b2cb34"
+		},
+		{
+			"backtrace" : 9,
+			"id" : "url_launcher_windows_plugin::@82e8e937a0da8e6132e4"
+		},
+		{
+			"backtrace" : 8,
+			"id" : "app_links_plugin::@a8b0f994486ec5bd9e7e"
+		},
+		{
+			"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df"
+		}
+	],
+	"id" : "orbit_windows::@056c4f61b0156d1d9b06",
+	"install" : 
+	{
+		"destinations" : 
+		[
+			{
+				"backtrace" : 3,
+				"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Profile"
+			}
+		],
+		"prefix" : 
+		{
+			"path" : "$<TARGET_FILE_DIR:orbit_windows>"
+		}
+	},
+	"link" : 
+	{
+		"commandFragments" : 
+		[
+			{
+				"fragment" : "/DWIN32 /D_WINDOWS /W3 /GR /EHsc /MD /O2 /Ob2 /DNDEBUG",
+				"role" : "flags"
+			},
+			{
+				"fragment" : "/machine:x64 /INCREMENTAL:NO",
+				"role" : "flags"
+			},
+			{
+				"fragment" : "/subsystem:windows",
+				"role" : "flags"
+			},
+			{
+				"backtrace" : 4,
+				"fragment" : "..\\flutter\\Profile\\flutter_wrapper_app.lib",
+				"role" : "libraries"
+			},
+			{
+				"backtrace" : 5,
+				"fragment" : "dwmapi.lib",
+				"role" : "libraries"
+			},
+			{
+				"backtrace" : 8,
+				"fragment" : "..\\plugins\\app_links\\Profile\\app_links_plugin.lib",
+				"role" : "libraries"
+			},
+			{
+				"backtrace" : 9,
+				"fragment" : "..\\plugins\\url_launcher_windows\\Profile\\url_launcher_windows_plugin.lib",
+				"role" : "libraries"
+			},
+			{
+				"backtrace" : 11,
+				"fragment" : "\"C:\\Users\\manthan\\Desktop\\dev projects\\Orbit\\apps\\windows\\windows\\flutter\\ephemeral\\flutter_windows.dll.lib\"",
+				"role" : "libraries"
+			},
+			{
+				"fragment" : "kernel32.lib user32.lib gdi32.lib winspool.lib shell32.lib ole32.lib oleaut32.lib uuid.lib comdlg32.lib advapi32.lib",
+				"role" : "libraries"
+			}
+		],
+		"language" : "CXX"
+	},
+	"linkLibraries" : 
+	[
+		{
+			"backtrace" : 4,
+			"id" : "flutter::@2bb09fbb03a373b2cb34"
+		},
+		{
+			"backtrace" : 4,
+			"id" : "flutter_wrapper_app::@2bb09fbb03a373b2cb34"
+		},
+		{
+			"backtrace" : 5,
+			"fragment" : "dwmapi.lib"
+		},
+		{
+			"backtrace" : 8,
+			"id" : "app_links_plugin::@a8b0f994486ec5bd9e7e"
+		},
+		{
+			"backtrace" : 9,
+			"id" : "url_launcher_windows_plugin::@82e8e937a0da8e6132e4"
+		}
+	],
+	"name" : "orbit_windows",
+	"nameOnDisk" : "orbit_windows.exe",
+	"orderDependencies" : 
+	[
+		{
+			"backtrace" : 12,
+			"id" : "flutter_assemble::@2bb09fbb03a373b2cb34"
+		}
+	],
+	"paths" : 
+	{
+		"build" : "runner",
+		"source" : "runner"
+	},
+	"sourceGroups" : 
+	[
+		{
+			"name" : "Source Files",
+			"sourceIndexes" : 
+			[
+				0,
+				1,
+				2,
+				3,
+				4,
+				5
+			]
+		},
+		{
+			"name" : "",
+			"sourceIndexes" : 
+			[
+				6
+			]
+		}
+	],
+	"sources" : 
+	[
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "runner/flutter_window.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "runner/main.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "runner/utils.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "runner/win32_window.cpp",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 0,
+			"path" : "flutter/generated_plugin_registrant.cc",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"compileGroupIndex" : 1,
+			"path" : "runner/Runner.rc",
+			"sourceGroupIndex" : 0
+		},
+		{
+			"backtrace" : 1,
+			"path" : "runner/runner.exe.manifest",
+			"sourceGroupIndex" : 1
+		}
+	],
+	"type" : "EXECUTABLE"
+}

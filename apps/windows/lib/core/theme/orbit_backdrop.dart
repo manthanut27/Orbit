@@ -1,15 +1,101 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+import 'dart:ui';
+import 'package:material_ui/material_ui.dart';
 import 'orbit_tokens.dart';
 
-/// Recreates the 21st.dev "Ink Garden" ASCII/Dither effect on Flutter Canvas:
-/// - renderMode: "dither", bgMode: "none" (#000000)
-/// - cellSize: 9, coverage: 100, contrast: 158 (1.58x), density: 20
-/// - tint: #3ca6ff, animated: true, animStyle: "pulse", animSpeed: 100, animIntensity: 60
+/// Immutable specification for a single Floating Paths cubic Bézier curve.
+class FloatingPathSpec {
+  final int index;
+  final int position;
+  final Path path;
+  final double strokeWidth;
+  final double opacity;
+  final double durationSeconds;
+  final double phaseOffset;
+
+  const FloatingPathSpec({
+    required this.index,
+    required this.position,
+    required this.path,
+    required this.strokeWidth,
+    required this.opacity,
+    required this.durationSeconds,
+    required this.phaseOffset,
+  });
+}
+
+/// Native Flutter translation of 21st.dev `@bundui/components/floating-paths` (design.md §6):
+/// - 36 cubic Bézier paths per layer (`position`: 1 and/or -1) inside a 696 x 316 viewBox
+/// - Exact cubic Bézier formula with strokeWidth `0.5 + i * 0.03`
+/// - Opacity calibrated for Dark Obsidian Glass (0.04–0.22)
+/// - Deterministic seeded durations (20–30s linear loop — zero unseeded Random() jitter)
+/// - `PathMetric.extractPath` traveling segment animation wrapped in `RepaintBoundary`
+/// - Auto-pauses cleanly to a static painted frame on battery or reduced-motion
 class OrbitBackdrop extends StatefulWidget {
   final bool animate;
+  final bool onBattery;
+  final bool reducedMotion;
+  final bool dualLayer;
+  final int position;
+  final double intensity;
 
-  const OrbitBackdrop({super.key, this.animate = true});
+  static const int pathCount = 36;
+  static const Size viewBoxSize = Size(696, 316);
+
+  const OrbitBackdrop({
+    super.key,
+    this.animate = true,
+    this.onBattery = false,
+    this.reducedMotion = false,
+    this.dualLayer = true,
+    this.position = 1,
+    this.intensity = 1.0,
+  });
+
+  /// Generates deterministic path specifications matching design.md §6.
+  static List<FloatingPathSpec> buildPaths({
+    required int position,
+    int count = pathCount,
+  }) {
+    final rng = math.Random(position >= 0 ? 1337 : 7331);
+    return List<FloatingPathSpec>.generate(count, (i) {
+      final p = position.toDouble();
+      final double startX = -(380.0 - i * 5.0 * p);
+      final double startY = -(189.0 + i * 6.0);
+      final double c1x = -(380.0 - i * 5.0 * p);
+      final double c1y = -(189.0 + i * 6.0);
+      final double c2x = -(312.0 - i * 5.0 * p);
+      final double c2y = 216.0 - i * 6.0;
+      final double midX = 152.0 - i * 5.0 * p;
+      final double midY = 343.0 - i * 6.0;
+      final double c3x = 616.0 - i * 5.0 * p;
+      final double c3y = 470.0 - i * 6.0;
+      final double endX = 684.0 - i * 5.0 * p;
+      final double endY = 875.0 - i * 6.0;
+
+      final path = Path()
+        ..moveTo(startX, startY)
+        ..cubicTo(c1x, c1y, c2x, c2y, midX, midY)
+        ..cubicTo(c3x, c3y, endX, endY, endX, endY);
+
+      final strokeWidth = 0.5 + i * 0.03;
+      // Reference opacity (0.1 + i * 0.03) attenuated & clamped for Dark Obsidian Glass
+      final rawOpacity = (0.1 + i * 0.03).clamp(0.1, 1.0);
+      final opacity = (0.04 + (rawOpacity - 0.1) * 0.18).clamp(0.04, 0.22);
+      final durationSeconds = 20.0 + rng.nextDouble() * 10.0;
+      final phaseOffset = rng.nextDouble();
+
+      return FloatingPathSpec(
+        index: i,
+        position: position,
+        path: path,
+        strokeWidth: strokeWidth,
+        opacity: opacity,
+        durationSeconds: durationSeconds,
+        phaseOffset: phaseOffset,
+      );
+    }, growable: false);
+  }
 
   @override
   State<OrbitBackdrop> createState() => _OrbitBackdropState();
@@ -18,27 +104,75 @@ class OrbitBackdrop extends StatefulWidget {
 class _OrbitBackdropState extends State<OrbitBackdrop>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  late List<FloatingPathSpec> _primarySpecs;
+  late List<FloatingPathSpec> _mirroredSpecs;
+  late List<PathMetric?> _primaryMetrics;
+  late List<PathMetric?> _mirroredMetrics;
+
+  // Base loop period for smooth normalized ticking (per-path speeds derived cleanly).
+  static const Duration _tickDuration = Duration(seconds: 30);
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 6),
-    );
-    if (widget.animate) {
-      _controller.repeat();
+    _rebuildSpecs();
+    _controller = AnimationController(vsync: this, duration: _tickDuration);
+  }
+
+  void _rebuildSpecs() {
+    _primarySpecs = OrbitBackdrop.buildPaths(position: widget.position);
+    _primaryMetrics = _primarySpecs
+        .map((s) {
+          final metrics = s.path.computeMetrics().toList(growable: false);
+          return metrics.isEmpty ? null : metrics.first;
+        })
+        .toList(growable: false);
+
+    if (widget.dualLayer) {
+      _mirroredSpecs = OrbitBackdrop.buildPaths(position: -widget.position);
+      _mirroredMetrics = _mirroredSpecs
+          .map((s) {
+            final metrics = s.path.computeMetrics().toList(growable: false);
+            return metrics.isEmpty ? null : metrics.first;
+          })
+          .toList(growable: false);
+    } else {
+      _mirroredSpecs = const [];
+      _mirroredMetrics = const [];
     }
+  }
+
+  bool _shouldAnimate(BuildContext context) {
+    final sysReduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return widget.animate &&
+        !widget.onBattery &&
+        !widget.reducedMotion &&
+        !sysReduced;
+  }
+
+  void _syncAnimationState(BuildContext context) {
+    final active = _shouldAnimate(context);
+    if (active && !_controller.isAnimating) {
+      _controller.repeat();
+    } else if (!active && _controller.isAnimating) {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimationState(context);
   }
 
   @override
   void didUpdateWidget(covariant OrbitBackdrop oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.animate && !_controller.isAnimating) {
-      _controller.repeat();
-    } else if (!widget.animate && _controller.isAnimating) {
-      _controller.stop();
+    if (oldWidget.position != widget.position ||
+        oldWidget.dualLayer != widget.dualLayer) {
+      _rebuildSpecs();
     }
+    _syncAnimationState(context);
   }
 
   @override
@@ -49,11 +183,19 @@ class _OrbitBackdropState extends State<OrbitBackdrop>
 
   @override
   Widget build(BuildContext context) {
+    final isStatic = !_shouldAnimate(context);
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: _controller,
         builder: (_, _) => CustomPaint(
-          painter: _InkGardenDitherPainter(progress: _controller.value),
+          painter: _FloatingPathsPainter(
+            primarySpecs: _primarySpecs,
+            primaryMetrics: _primaryMetrics,
+            mirroredSpecs: _mirroredSpecs,
+            mirroredMetrics: _mirroredMetrics,
+            progress: isStatic ? 0.35 : _controller.value,
+            intensity: widget.intensity.clamp(0.0, 1.0),
+          ),
           size: Size.infinite,
         ),
       ),
@@ -61,106 +203,95 @@ class _OrbitBackdropState extends State<OrbitBackdrop>
   }
 }
 
-class _InkGardenDitherPainter extends CustomPainter {
+class _FloatingPathsPainter extends CustomPainter {
+  final List<FloatingPathSpec> primarySpecs;
+  final List<PathMetric?> primaryMetrics;
+  final List<FloatingPathSpec> mirroredSpecs;
+  final List<PathMetric?> mirroredMetrics;
   final double progress;
+  final double intensity;
 
-  // Parameters matching the 21st.dev Ink Garden JSON preset
-  static const double _cellSize = 9.0;
-  static const double _contrast = 1.58;
-  static const double _density = 0.20;
-  static const double _animIntensity = 0.60;
+  const _FloatingPathsPainter({
+    required this.primarySpecs,
+    required this.primaryMetrics,
+    required this.mirroredSpecs,
+    required this.mirroredMetrics,
+    required this.progress,
+    required this.intensity,
+  });
 
-  // 8x8 Bayer ordered-dither matrix (0..63 normalized)
-  static const List<int> _bayer8x8 = [
-     0, 32,  8, 40,  2, 34, 10, 42,
-    48, 16, 56, 24, 50, 18, 58, 26,
-    12, 44,  4, 36, 14, 46,  6, 38,
-    60, 28, 52, 20, 62, 30, 54, 22,
-     3, 35, 11, 43,  1, 33,  9, 41,
-    51, 19, 59, 27, 49, 17, 57, 25,
-    15, 47,  7, 39, 13, 45,  5, 37,
-    63, 31, 55, 23, 61, 29, 53, 21,
-  ];
+  void _paintLayer(
+    Canvas canvas,
+    List<FloatingPathSpec> specs,
+    List<PathMetric?> metrics,
+  ) {
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
 
-  const _InkGardenDitherPainter({required this.progress});
+    for (var i = 0; i < specs.length; i++) {
+      final spec = specs[i];
+      final metric = metrics[i];
+      if (metric == null || metric.length <= 0) continue;
 
-  /// Procedural botanical "Ink Garden" luminance field (0..1)
-  /// simulating organic stems, fronds, and blossoms at normalized coords (nx, ny).
-  double _sampleInkGardenLuminance(double nx, double ny, double t) {
-    // Flowing organic stems + leaf clusters
-    final sway = math.sin(t + ny * 3.0) * 0.04;
-    final x = nx + sway;
+      final alpha = (spec.opacity * intensity).clamp(0.0, 0.32);
+      if (alpha <= 0.005) continue;
 
-    // Primary botanical canopy & blooms
-    final bloom1 = math.exp(-((x - 0.28) * (x - 0.28) * 14 + (ny - 0.35) * (ny - 0.35) * 10));
-    final bloom2 = math.exp(-((x - 0.72) * (x - 0.72) * 12 + (ny - 0.42) * (ny - 0.42) * 14));
-    final bloom3 = math.exp(-((x - 0.50) * (x - 0.50) * 10 + (ny - 0.68) * (ny - 0.68) * 12));
+      paint
+        ..strokeWidth = spec.strokeWidth
+        ..color = const Color(0xFFE2E8F0).withValues(alpha: alpha);
 
-    // Organic leaf/frond interference ribs
-    final fronds = 0.5 +
-        0.5 *
-            math.sin(x * 16.0 + math.cos(ny * 10.0) * 1.8) *
-            math.cos(ny * 12.0 - math.sin(x * 9.0) * 1.4);
+      // Subtle full guide curve so static/paused frames remain rich and crisp.
+      paint.color = const Color(0xFFE2E8F0).withValues(alpha: alpha * 0.45);
+      canvas.drawPath(spec.path, paint);
 
-    // Stem curves
-    final stem1 = math.exp(-math.pow((x - (0.30 + 0.08 * math.sin(ny * 5.0))) * 14, 2));
-    final stem2 = math.exp(-math.pow((x - (0.70 - 0.07 * math.cos(ny * 4.5))) * 14, 2));
+      // Traveling segment via PathMetric.extractPath.
+      final speedScale = 30.0 / spec.durationSeconds;
+      final t = (progress * speedScale + spec.phaseOffset) % 1.0;
+      final segmentLength = metric.length * (0.35 + (i % 5) * 0.06);
+      final start = t * metric.length;
+      final end = start + segmentLength;
 
-    double lum = (bloom1 * 0.85 + bloom2 * 0.75 + bloom3 * 0.65) * (0.45 + 0.55 * fronds);
-    lum = math.max(lum, (stem1 + stem2) * 0.45);
-
-    // Apply animStyle: "pulse" with animIntensity: 60%
-    final pulse = 1.0 - _animIntensity * 0.35 * (0.5 - 0.5 * math.cos(t + (nx + ny) * 2.2));
-    lum *= pulse;
-
-    // Apply contrast: 158 (1.58x around 0.5 midpoint) and density: 20
-    lum = ((lum - 0.5) * _contrast + 0.5 + (_density - 0.20) * 0.3).clamp(0.0, 1.0);
-    return lum;
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // bgMode: "none" -> pure #000000 void
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF000000));
-    if (size.isEmpty) return;
-
-    final cols = (size.width / _cellSize).ceil();
-    final rows = (size.height / _cellSize).ceil();
-    final t = progress * 2 * math.pi;
-
-    final inkPaint = Paint()..style = PaintingStyle.fill;
-
-    for (int r = 0; r < rows; r++) {
-      final y = r * _cellSize;
-      final ny = y / size.height;
-      for (int c = 0; c < cols; c++) {
-        final x = c * _cellSize;
-        final nx = x / size.width;
-
-        final lum = _sampleInkGardenLuminance(nx, ny, t);
-        if (lum <= 0.04) continue;
-
-        final bayerThreshold = (_bayer8x8[(r & 7) * 8 + (c & 7)] + 0.5) / 64.0;
-        if (lum > bayerThreshold) {
-          // Crisp monochrome ink + subtle #3ca6ff accent on mid-high luminance
-          final isAccent = ((r + c) % 3 == 0) && lum > 0.45;
-          inkPaint.color = isAccent
-              ? OrbitTokens.accentPrimary.withValues(alpha: (lum * 0.42).clamp(0.08, 0.45))
-              : Color.fromRGBO(235, 242, 250, (lum * 0.30).clamp(0.05, 0.32));
-
-          // Draw crisp dithered sub-pixel block inside the 9px cell
-          final dotSize = (_cellSize * 0.58).clamp(3.0, 6.0);
-          final offset = (_cellSize - dotSize) * 0.5;
-          canvas.drawRect(
-            Rect.fromLTWH(x + offset, y + offset, dotSize, dotSize),
-            inkPaint,
-          );
-        }
+      paint.color = const Color(0xFFF3F6FA).withValues(alpha: alpha);
+      if (end <= metric.length) {
+        canvas.drawPath(metric.extractPath(start, end), paint);
+      } else {
+        canvas.drawPath(metric.extractPath(start, metric.length), paint);
+        canvas.drawPath(metric.extractPath(0, end - metric.length), paint);
       }
     }
   }
 
   @override
-  bool shouldRepaint(covariant _InkGardenDitherPainter oldDelegate) =>
-      oldDelegate.progress != progress;
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = OrbitTokens.bgCanvas,
+    );
+    if (size.isEmpty) return;
+
+    canvas.save();
+    final scaleX = size.width / OrbitBackdrop.viewBoxSize.width;
+    final scaleY = size.height / OrbitBackdrop.viewBoxSize.height;
+    final scale = math.max(scaleX, scaleY);
+    final dx = (size.width - OrbitBackdrop.viewBoxSize.width * scale) * 0.5;
+    final dy = (size.height - OrbitBackdrop.viewBoxSize.height * scale) * 0.5;
+    canvas.translate(dx, dy);
+    canvas.scale(scale);
+
+    _paintLayer(canvas, primarySpecs, primaryMetrics);
+    if (mirroredSpecs.isNotEmpty) {
+      _paintLayer(canvas, mirroredSpecs, mirroredMetrics);
+    }
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _FloatingPathsPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.intensity != intensity ||
+      oldDelegate.primarySpecs != primarySpecs ||
+      oldDelegate.mirroredSpecs != mirroredSpecs;
 }

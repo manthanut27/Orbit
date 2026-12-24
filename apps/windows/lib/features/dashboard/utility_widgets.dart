@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/orbit_providers.dart';
 import '../../core/theme/orbit_tokens.dart';
@@ -16,6 +16,8 @@ class SystemMediaWidget extends ConsumerStatefulWidget {
 
 class _SystemMediaWidgetState extends ConsumerState<SystemMediaWidget> {
   SystemMetricsSnapshot? _metrics;
+  FocusAssistState? _focusAssist;
+  DisplayControlState? _displayControls;
   String? _lastScreenshotPath;
   Timer? _pollTimer;
 
@@ -33,14 +35,37 @@ class _SystemMediaWidgetState extends ConsumerState<SystemMediaWidget> {
   }
 
   Future<void> _refreshMetrics() async {
-    final snap = await ref.read(nativeBridgeProvider).readSystemMetrics();
-    if (mounted) setState(() => _metrics = snap);
+    final bridge = ref.read(nativeBridgeProvider);
+    final snap = await bridge.readSystemMetrics();
+    final fa = await bridge.getFocusAssist();
+    final disp = await bridge.getDisplayControls();
+    if (mounted) {
+      setState(() {
+        _metrics = snap;
+        _focusAssist = fa;
+        _displayControls = disp;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final bridge = ref.read(nativeBridgeProvider);
     final m = _metrics;
+    final fa = _focusAssist;
+    final disp = _displayControls;
+
+    final faLabel = (fa != null && fa.status == NativeCapabilityStatus.available)
+        ? 'Focus Assist: ${fa.mode.name}'
+        : 'Focus Assist: Unavailable';
+
+    final brightnessLabel = (disp != null && disp.brightnessAvailable && disp.brightnessPercent != null)
+        ? 'Brightness: ${disp.brightnessPercent}%'
+        : 'Brightness: Not supported on this display';
+
+    final nightLightLabel = (disp != null && disp.nightLightAvailable && disp.nightLightEnabled != null)
+        ? 'Night Light: ${disp.nightLightEnabled! ? 'On' : 'Off'}'
+        : 'Night Light: Unavailable';
 
     return SingleChildScrollView(
       child: Column(
@@ -49,17 +74,32 @@ class _SystemMediaWidgetState extends ConsumerState<SystemMediaWidget> {
         children: [
           Text(
             'CPU: ${m?.cpuPercent != null ? '${m!.cpuPercent!.toStringAsFixed(1)}%' : 'Sampling...'}',
-            style: const TextStyle(fontSize: 13),
+            style: OrbitTokens.tabularStyle(fontSize: 13),
           ),
           const SizedBox(height: 4),
           Text(
             'RAM: ${m?.ramUsedGb != null ? '${m!.ramUsedGb!.toStringAsFixed(1)} / ${m.ramTotalGb!.toStringAsFixed(1)} GB (${m.ramPercent?.toStringAsFixed(0)}%)' : 'Unavailable'}',
-            style: const TextStyle(fontSize: 13),
+            style: OrbitTokens.tabularStyle(fontSize: 13),
           ),
           const SizedBox(height: 4),
           Text(
             'GPU / Temp: ${m?.gpuAvailable == true ? '${m!.gpuPercent}%' : 'Unavailable on this driver'}',
-            style: const TextStyle(fontSize: 12, color: OrbitTokens.textSecondary),
+            style: OrbitTokens.tabularStyle(fontSize: 12, color: OrbitTokens.textSecondary),
+          ),
+          const Divider(height: 14, color: OrbitTokens.borderSubtle),
+          Text(
+            faLabel,
+            style: const TextStyle(fontSize: 11, color: OrbitTokens.textSecondary),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            brightnessLabel,
+            style: const TextStyle(fontSize: 11, color: OrbitTokens.textSecondary),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            nightLightLabel,
+            style: const TextStyle(fontSize: 11, color: OrbitTokens.textSecondary),
           ),
           const Divider(height: 14, color: OrbitTokens.borderSubtle),
           const Text('Media Controls', style: TextStyle(fontSize: 12, color: OrbitTokens.textSecondary)),

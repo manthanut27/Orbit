@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../app/orbit_providers.dart';
@@ -206,7 +206,7 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
         ),
         Text(
           _format(_seconds),
-          style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]),
+          style: OrbitTokens.tabularStyle(fontSize: 40, fontWeight: FontWeight.w700),
         ),
         if (_mode != 'stopwatch')
           Row(

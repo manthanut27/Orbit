@@ -1,0 +1,13 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="C:\Users\manthan\Desktop\dev projects\Orbit\build\CMakeFiles\51f56e1c73b9471f366abfdcc854cde8\INSTALL_force.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{ED92A6BF-4D10-3036-972B-875D97F681E5}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

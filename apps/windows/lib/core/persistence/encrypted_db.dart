@@ -117,9 +117,10 @@ class OrbitLocalDb {
     required String operation,
     required Map<String, dynamic> entityData,
     String? baseUpdatedAt,
+    String? mutationId,
   }) {
     final now = DateTime.now().toUtc().toIso8601String();
-    final mutationId = _uuid.v4();
+    final effectiveMutationId = mutationId ?? _uuid.v4();
     final deletedAt = operation == 'delete' ? now : (entityData['deleted_at'] as String?);
     final updatedData = {
       ...entityData,
@@ -150,7 +151,7 @@ class OrbitLocalDb {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'pending');
         ''',
         [
-          mutationId,
+          effectiveMutationId,
           entityType,
           entityId,
           operation,
@@ -171,8 +172,26 @@ class OrbitLocalDb {
     required String entityId,
     required Map<String, dynamic> data,
   }) {
-    final updatedAt = (data['updated_at'] as String?) ?? DateTime.now().toUtc().toIso8601String();
-    final deletedAt = data['deleted_at'] as String?;
+    final incomingUpdatedAt = (data['updated_at'] as String?) ?? DateTime.now().toUtc().toIso8601String();
+    final incomingDeletedAt = data['deleted_at'] as String?;
+
+    // Tombstone protection: never resurrect a locally deleted row with an older server payload.
+    final existing = _db.select(
+      'SELECT updated_at, deleted_at FROM cache_entities WHERE entity_type = ? AND entity_id = ?;',
+      [entityType, entityId],
+    );
+    if (existing.isNotEmpty) {
+      final localDeletedAt = existing.first['deleted_at'] as String?;
+      final localUpdatedAt = existing.first['updated_at'] as String?;
+      if (localDeletedAt != null && incomingDeletedAt == null && localUpdatedAt != null) {
+        final localTs = DateTime.tryParse(localUpdatedAt);
+        final incomingTs = DateTime.tryParse(incomingUpdatedAt);
+        if (localTs != null && incomingTs != null && !incomingTs.isAfter(localTs)) {
+          return;
+        }
+      }
+    }
+
     _db.execute(
       '''
       INSERT INTO cache_entities (entity_type, entity_id, data_json, updated_at, deleted_at)
@@ -182,7 +201,7 @@ class OrbitLocalDb {
         updated_at = excluded.updated_at,
         deleted_at = excluded.deleted_at;
       ''',
-      [entityType, entityId, jsonEncode(data), updatedAt, deletedAt],
+      [entityType, entityId, jsonEncode(data), incomingUpdatedAt, incomingDeletedAt],
     );
   }
 
@@ -245,8 +264,36 @@ class OrbitLocalDb {
     );
   }
 
-  void scheduleOutboxRetry(String mutationId, int nextAttempt, String errorCode) {
-    final backoffSeconds = (1 << nextAttempt.clamp(1, 6)) * 2;
+  OutboxMutation? getOutboxMutation(String mutationId) {
+    final rows = _db.select(
+      'SELECT * FROM sync_outbox WHERE mutation_id = ? LIMIT 1;',
+      [mutationId],
+    );
+    if (rows.isEmpty) return null;
+    final r = rows.first;
+    return OutboxMutation(
+      mutationId: r['mutation_id'] as String,
+      entityType: r['entity_type'] as String,
+      entityId: r['entity_id'] as String,
+      operation: r['operation'] as String,
+      baseUpdatedAt: r['base_updated_at'] as String?,
+      payload: jsonDecode(r['payload_json'] as String) as Map<String, dynamic>,
+      createdAt: r['created_at'] as String,
+      attemptCount: r['attempt_count'] as int,
+      nextRetryAt: r['next_retry_at'] as String?,
+      lastErrorCode: r['last_error_code'] as String?,
+      state: r['state'] as String,
+    );
+  }
+
+  void scheduleOutboxRetry(
+    String mutationId,
+    int nextAttempt,
+    String errorCode, {
+    int maxBackoffSeconds = 300,
+  }) {
+    final rawBackoff = 2 * (1 << (nextAttempt.clamp(1, 10) - 1));
+    final backoffSeconds = rawBackoff.clamp(2, maxBackoffSeconds);
     final nextRetry = DateTime.now().toUtc().add(Duration(seconds: backoffSeconds)).toIso8601String();
     _db.execute(
       '''

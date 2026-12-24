@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../app/orbit_providers.dart';
 import '../../core/theme/orbit_tokens.dart';
+import '../../platform/windows/windows_native_bridge.dart';
 
 class SettingsDialog extends ConsumerStatefulWidget {
   const SettingsDialog({super.key});
@@ -15,6 +16,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   final _geminiKeyCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final Map<String, TextEditingController> _hotkeyCtrls = {};
   bool _startupEnabled = false;
   bool _hasGeminiKey = false;
   String? _statusMessage;
@@ -36,17 +38,31 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     }
   }
 
+  TextEditingController _ctrlForHotkey(HotkeyBindingState binding) {
+    return _hotkeyCtrls.putIfAbsent(
+      binding.id,
+      () => TextEditingController(text: binding.shortcut),
+    );
+  }
+
   @override
   void dispose() {
     _geminiKeyCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
+    for (final ctrl in _hotkeyCtrls.values) {
+      ctrl.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final opacity = ref.watch(appearanceOpacityProvider);
+    final a11y = ref.watch(accessibilityOverridesProvider);
+    final hotkeys = ref.watch(hotkeyProfilesProvider);
+    final snapPresets = ref.watch(windowSnapPresetsProvider);
+
     User? currentUser;
     try {
       currentUser = Supabase.instance.client.auth.currentUser;
@@ -56,7 +72,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       backgroundColor: OrbitTokens.bgCard,
       title: const Text('Orbit Settings & Account'),
       content: SizedBox(
-        width: 480,
+        width: 500,
         child: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -78,6 +94,119 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 min: 0.6,
                 max: 1.0,
                 onChanged: (v) => ref.read(appearanceOpacityProvider.notifier).setOpacity(v),
+              ),
+              const Divider(color: OrbitTokens.borderSubtle),
+              const Text('Accessibility Sync', style: TextStyle(fontWeight: FontWeight.w600)),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('High-Contrast Mode'),
+                subtitle: const Text('Solid obsidian surface, crisp borders, zero blur'),
+                value: a11y.highContrast,
+                onChanged: (v) =>
+                    ref.read(accessibilityOverridesProvider.notifier).setHighContrast(v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Reduced Motion'),
+                subtitle: const Text('0ms transitions & paused Floating Paths backdrop'),
+                value: a11y.reducedMotion,
+                onChanged: (v) =>
+                    ref.read(accessibilityOverridesProvider.notifier).setReducedMotion(v),
+              ),
+              const Divider(color: OrbitTokens.borderSubtle),
+              const Text('Global Hotkey Profiles', style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              for (final binding in hotkeys) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: Text(binding.label, style: const TextStyle(fontSize: 12)),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        key: ValueKey('hotkey-input-${binding.id}'),
+                        controller: _ctrlForHotkey(binding),
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          hintText: 'e.g. Ctrl+Space',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    OutlinedButton(
+                      key: ValueKey('hotkey-apply-${binding.id}'),
+                      onPressed: () async {
+                        final res = await ref
+                            .read(hotkeyProfilesProvider.notifier)
+                            .updateBinding(
+                              binding.id,
+                              _ctrlForHotkey(binding).text,
+                            );
+                        if (mounted) {
+                          setState(() => _statusMessage =
+                              res.message ?? '${binding.label}: ${res.status.name}');
+                        }
+                      },
+                      child: const Text('Bind', style: TextStyle(fontSize: 11)),
+                    ),
+                  ],
+                ),
+                if (binding.status == HotkeyStatus.reserved ||
+                    binding.status == HotkeyStatus.conflict ||
+                    binding.status == HotkeyStatus.invalid ||
+                    binding.status == HotkeyStatus.error)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 6),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          size: 13,
+                          color: OrbitTokens.statusError,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            binding.message ??
+                                'Hotkey ${binding.status.name}: ${binding.shortcut}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: OrbitTokens.statusError,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  const SizedBox(height: 6),
+              ],
+              const Divider(color: OrbitTokens.borderSubtle),
+              const Text('Window Snap Presets', style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final preset in snapPresets)
+                    ActionChip(
+                      label: Text(preset.name, style: const TextStyle(fontSize: 11)),
+                      onPressed: () async {
+                        final res = await ref
+                            .read(nativeBridgeProvider)
+                            .applyWindowSnapPreset(preset);
+                        if (mounted) {
+                          setState(() => _statusMessage =
+                              res.status == NativeCapabilityStatus.available
+                                  ? 'Applied snap preset: ${preset.name}'
+                                  : 'Snap preset unavailable (${res.status.name})');
+                        }
+                      },
+                    ),
+                ],
               ),
               const Divider(color: OrbitTokens.borderSubtle),
               const Text('Gemini API Key (Windows Credential Manager)', style: TextStyle(fontWeight: FontWeight.w600)),

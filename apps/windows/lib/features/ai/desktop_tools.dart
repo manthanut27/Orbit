@@ -12,7 +12,13 @@ enum DesktopToolName {
   searchWeb('search_web'),
   summarizeSelectedContent('summarize_selected_content'),
   mediaControl('media_control'),
-  captureScreenshot('capture_screenshot');
+  captureScreenshot('capture_screenshot'),
+  applyWindowSnapPreset('apply_window_snap_preset'),
+  launchAppProfile('launch_app_profile'),
+  switchVirtualDesktop('switch_virtual_desktop'),
+  setFocusAssist('set_focus_assist'),
+  setDisplaySetting('set_display_setting'),
+  controlAmbientMixer('control_ambient_mixer');
 
   final String wireName;
   const DesktopToolName(this.wireName);
@@ -31,6 +37,8 @@ class ProposedDesktopAction {
   final String target;
   final Map<String, dynamic> arguments;
   final bool modifiesDataOrCaptures;
+  final bool requiresExplicitApproval;
+  final String source;
 
   const ProposedDesktopAction({
     required this.tool,
@@ -38,6 +46,8 @@ class ProposedDesktopAction {
     required this.target,
     required this.arguments,
     required this.modifiesDataOrCaptures,
+    this.requiresExplicitApproval = true,
+    this.source = 'ai',
   });
 }
 
@@ -56,7 +66,38 @@ class DesktopActionResult {
 }
 
 class DesktopToolValidator {
-  static ProposedDesktopAction validateProposal(String rawToolName, Map<String, dynamic> args) {
+  static const _blockedExecutables = [
+    'cmd.exe',
+    'powershell.exe',
+    'pwsh.exe',
+    'wscript.exe',
+    'cscript.exe',
+    'mshta.exe',
+    'rundll32.exe',
+    'bash.exe',
+    'sh.exe',
+  ];
+
+  static bool _isBlockedTarget(String raw) {
+    final lower = raw.trim().toLowerCase();
+    if (lower.isEmpty || lower.contains('..') || lower.contains('\u0000')) {
+      return true;
+    }
+    for (final blocked in _blockedExecutables) {
+      if (lower == blocked || lower.endsWith('\\$blocked') || lower.endsWith('/$blocked')) {
+        return true;
+      }
+    }
+    // Reject obvious shell metacharacters / command chaining in executable targets.
+    if (RegExp(r'[;&|`$<>]').hasMatch(raw)) return true;
+    return false;
+  }
+
+  static ProposedDesktopAction validateProposal(
+    String rawToolName,
+    Map<String, dynamic> args, {
+    String source = 'ai',
+  }) {
     final tool = DesktopToolName.fromWire(rawToolName);
     if (tool == null) {
       throw ArgumentError('Tool "$rawToolName" is not in the allowlist.');
@@ -65,8 +106,8 @@ class DesktopToolValidator {
     switch (tool) {
       case DesktopToolName.openApplication:
         final target = (args['target'] as String?)?.trim() ?? '';
-        if (target.isEmpty || target.contains('..')) {
-          throw ArgumentError('Invalid application target.');
+        if (_isBlockedTarget(target)) {
+          throw ArgumentError('Invalid or disallowed application target.');
         }
         return ProposedDesktopAction(
           tool: tool,
@@ -74,12 +115,14 @@ class DesktopToolValidator {
           target: target,
           arguments: {'target': target, 'type': args['type'] ?? 'app'},
           modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
         );
 
       case DesktopToolName.searchFiles:
         final folder = (args['folderPath'] as String?)?.trim() ?? '';
         final query = (args['query'] as String?)?.trim() ?? '';
-        if (folder.isEmpty || folder.contains('..')) {
+        if (folder.isEmpty || folder.contains('..') || folder.contains('\u0000')) {
           throw ArgumentError('A valid approved folder path is required.');
         }
         return ProposedDesktopAction(
@@ -88,11 +131,13 @@ class DesktopToolValidator {
           target: folder,
           arguments: {'folderPath': folder, 'query': query},
           modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
         );
 
       case DesktopToolName.readSelectedFile:
         final filePath = (args['filePath'] as String?)?.trim() ?? '';
-        if (filePath.isEmpty || filePath.contains('..')) {
+        if (filePath.isEmpty || filePath.contains('..') || filePath.contains('\u0000')) {
           throw ArgumentError('Invalid file path.');
         }
         return ProposedDesktopAction(
@@ -101,6 +146,8 @@ class DesktopToolValidator {
           target: filePath,
           arguments: {'filePath': filePath},
           modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
         );
 
       case DesktopToolName.createTask:
@@ -116,6 +163,8 @@ class DesktopToolValidator {
             if (args['due_at'] != null) 'due_at': args['due_at'],
           },
           modifiesDataOrCaptures: true,
+          requiresExplicitApproval: true,
+          source: source,
         );
 
       case DesktopToolName.updateTask:
@@ -127,6 +176,8 @@ class DesktopToolValidator {
           target: taskId,
           arguments: args,
           modifiesDataOrCaptures: true,
+          requiresExplicitApproval: true,
+          source: source,
         );
 
       case DesktopToolName.searchWeb:
@@ -138,6 +189,8 @@ class DesktopToolValidator {
           target: query,
           arguments: {'query': query, 'maxResults': args['maxResults'] ?? 5},
           modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
         );
 
       case DesktopToolName.summarizeSelectedContent:
@@ -149,6 +202,8 @@ class DesktopToolValidator {
           target: '${content.length} characters',
           arguments: {'content': content},
           modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
         );
 
       case DesktopToolName.mediaControl:
@@ -162,6 +217,8 @@ class DesktopToolValidator {
           target: action,
           arguments: {'action': action},
           modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
         );
 
       case DesktopToolName.captureScreenshot:
@@ -171,6 +228,164 @@ class DesktopToolValidator {
           target: 'Primary Display',
           arguments: const {},
           modifiesDataOrCaptures: true,
+          requiresExplicitApproval: true,
+          source: source,
+        );
+
+      case DesktopToolName.applyWindowSnapPreset:
+        final presetId = (args['presetId'] as String?)?.trim() ?? '';
+        final presetName = (args['name'] as String?)?.trim() ?? presetId;
+        final x = args['xFraction'];
+        final y = args['yFraction'];
+        final w = args['widthFraction'];
+        final h = args['heightFraction'];
+        if (presetId.isEmpty || x is! num || y is! num || w is! num || h is! num) {
+          throw ArgumentError('Valid presetId and numeric zone fractions are required.');
+        }
+        final zone = WindowSnapZone(
+          xFraction: x.toDouble(),
+          yFraction: y.toDouble(),
+          widthFraction: w.toDouble(),
+          heightFraction: h.toDouble(),
+        );
+        if (!zone.isValid) {
+          throw ArgumentError('Window snap zone fractions must fit within [0, 1].');
+        }
+        return ProposedDesktopAction(
+          tool: tool,
+          summary: 'Apply window snap preset',
+          target: presetName,
+          arguments: {
+            'presetId': presetId,
+            'name': presetName,
+            'xFraction': zone.xFraction,
+            'yFraction': zone.yFraction,
+            'widthFraction': zone.widthFraction,
+            'heightFraction': zone.heightFraction,
+          },
+          modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
+        );
+
+      case DesktopToolName.launchAppProfile:
+        final profileName = (args['profileName'] as String?)?.trim() ?? '';
+        final rawTargets = args['targets'];
+        if (profileName.isEmpty || rawTargets is! List || rawTargets.isEmpty) {
+          throw ArgumentError('profileName and a non-empty targets list are required.');
+        }
+        final validatedTargets = <Map<String, String>>[];
+        for (final raw in rawTargets) {
+          if (raw is! Map) {
+            throw ArgumentError('Each profile target must be an object.');
+          }
+          final type = (raw['type'] as String?)?.trim() ?? 'app';
+          final target = (raw['target'] as String?)?.trim() ?? '';
+          if (!const ['app', 'file', 'folder', 'url'].contains(type)) {
+            throw ArgumentError('Unsupported profile target type "$type".');
+          }
+          if (type == 'url') {
+            final uri = Uri.tryParse(target);
+            if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+              throw ArgumentError('Only http/https URLs are permitted in app profiles.');
+            }
+          } else if (_isBlockedTarget(target)) {
+            throw ArgumentError('Disallowed executable or unsafe path in app profile.');
+          }
+          validatedTargets.add({'type': type, 'target': target});
+        }
+        return ProposedDesktopAction(
+          tool: tool,
+          summary: 'Launch app profile',
+          target: profileName,
+          arguments: {'profileName': profileName, 'targets': validatedTargets},
+          modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
+        );
+
+      case DesktopToolName.switchVirtualDesktop:
+        final index = args['index'];
+        if (index is! int || index < 0) {
+          throw ArgumentError('Virtual desktop index must be a non-negative integer.');
+        }
+        return ProposedDesktopAction(
+          tool: tool,
+          summary: 'Switch Windows virtual desktop',
+          target: 'Desktop ${index + 1}',
+          arguments: {'index': index},
+          modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
+        );
+
+      case DesktopToolName.setFocusAssist:
+        final mode = (args['mode'] as String?)?.trim() ?? '';
+        if (!const ['off', 'priorityOnly', 'alarmsOnly'].contains(mode)) {
+          throw ArgumentError('Focus Assist mode must be off, priorityOnly, or alarmsOnly.');
+        }
+        return ProposedDesktopAction(
+          tool: tool,
+          summary: 'Set Windows Focus Assist / DND',
+          target: mode,
+          arguments: {'mode': mode},
+          modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
+        );
+
+      case DesktopToolName.setDisplaySetting:
+        final hasBrightness = args.containsKey('brightnessPercent');
+        final hasNightLight = args.containsKey('nightLightEnabled');
+        if (!hasBrightness && !hasNightLight) {
+          throw ArgumentError('Specify brightnessPercent or nightLightEnabled.');
+        }
+        if (hasBrightness) {
+          final b = args['brightnessPercent'];
+          if (b is! int || b < 0 || b > 100) {
+            throw ArgumentError('brightnessPercent must be an integer between 0 and 100.');
+          }
+        }
+        if (hasNightLight && args['nightLightEnabled'] is! bool) {
+          throw ArgumentError('nightLightEnabled must be a boolean.');
+        }
+        return ProposedDesktopAction(
+          tool: tool,
+          summary: 'Adjust display setting',
+          target: hasBrightness
+              ? 'Brightness ${args['brightnessPercent']}%'
+              : 'Night Light ${args['nightLightEnabled'] == true ? 'On' : 'Off'}',
+          arguments: {
+            if (hasBrightness) 'brightnessPercent': args['brightnessPercent'],
+            if (hasNightLight) 'nightLightEnabled': args['nightLightEnabled'],
+          },
+          modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
+        );
+
+      case DesktopToolName.controlAmbientMixer:
+        final action = (args['action'] as String?)?.trim() ?? '';
+        if (!const ['play', 'pause', 'mute', 'unmute', 'setVolume'].contains(action)) {
+          throw ArgumentError('Unsupported ambient mixer action.');
+        }
+        if (action == 'setVolume') {
+          final vol = args['volume'];
+          if (vol is! num || vol < 0.0 || vol > 1.0) {
+            throw ArgumentError('volume must be a number between 0.0 and 1.0.');
+          }
+        }
+        return ProposedDesktopAction(
+          tool: tool,
+          summary: 'Control local ambient audio mixer',
+          target: action,
+          arguments: {
+            'action': action,
+            if (args.containsKey('volume')) 'volume': (args['volume'] as num).toDouble(),
+          },
+          modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
         );
     }
   }
@@ -181,15 +396,17 @@ class DesktopActionExecutor {
   final OrbitApiClient _api;
   final Future<void> Function(String title, String priority) _onCreateTask;
   final Future<void> Function(Map<String, dynamic> args) _onUpdateTask;
+  final Future<void> Function(Map<String, dynamic> args)? _onAmbientMixerAction;
 
   DesktopActionExecutor({
     required this._native,
     required this._api,
     required this._onCreateTask,
     required this._onUpdateTask,
+    this._onAmbientMixerAction,
   });
 
-  /// Executes an action ONLY after explicit user approval (approved == true).
+  /// Executes an action ONLY after explicit user approval (userApproved == true).
   Future<DesktopActionResult> executeApproved(
     ProposedDesktopAction action, {
     required bool userApproved,
@@ -202,10 +419,11 @@ class DesktopActionExecutor {
       );
     }
 
-    // Revalidate at execution time to prevent TOCTOU issues
+    // Revalidate at execution time to prevent TOCTOU issues.
     final revalidated = DesktopToolValidator.validateProposal(
       action.tool.wireName,
       action.arguments,
+      source: action.source,
     );
 
     switch (revalidated.tool) {
@@ -303,6 +521,114 @@ class DesktopActionExecutor {
           approved: true,
           message: 'Screenshot saved to $path',
           data: path,
+        );
+
+      case DesktopToolName.applyWindowSnapPreset:
+        final res = await _native.applyWindowSnapPreset(
+          WindowSnapPreset(
+            id: revalidated.arguments['presetId'] as String,
+            name: revalidated.arguments['name'] as String,
+            zone: WindowSnapZone(
+              xFraction: (revalidated.arguments['xFraction'] as num).toDouble(),
+              yFraction: (revalidated.arguments['yFraction'] as num).toDouble(),
+              widthFraction: (revalidated.arguments['widthFraction'] as num).toDouble(),
+              heightFraction: (revalidated.arguments['heightFraction'] as num).toDouble(),
+            ),
+          ),
+        );
+        final ok = res.status == NativeCapabilityStatus.available;
+        return DesktopActionResult(
+          executed: ok,
+          approved: true,
+          message: ok
+              ? 'Applied snap preset "${revalidated.target}".'
+              : (res.message ?? 'Window snap unavailable (${res.status.name}).'),
+        );
+
+      case DesktopToolName.launchAppProfile:
+        final targets = revalidated.arguments['targets'] as List<Map<String, String>>;
+        var launched = 0;
+        for (final t in targets) {
+          final ok = await _native.launchTarget(
+            type: t['type'] ?? 'app',
+            target: t['target'] ?? '',
+          );
+          if (ok) launched++;
+        }
+        return DesktopActionResult(
+          executed: launched > 0,
+          approved: true,
+          message: 'Launched $launched/${targets.length} target(s) from "${revalidated.target}".',
+        );
+
+      case DesktopToolName.switchVirtualDesktop:
+        final status = await _native.switchVirtualDesktop(
+          revalidated.arguments['index'] as int,
+        );
+        final ok = status == NativeCapabilityStatus.available;
+        return DesktopActionResult(
+          executed: ok,
+          approved: true,
+          message: ok
+              ? 'Switched to ${revalidated.target}.'
+              : 'Virtual desktop switching is unavailable on this Windows build.',
+        );
+
+      case DesktopToolName.setFocusAssist:
+        final rawMode = revalidated.arguments['mode'] as String;
+        final mode = FocusAssistMode.values.firstWhere(
+          (m) => m.name == rawMode,
+          orElse: () => FocusAssistMode.unknown,
+        );
+        final res = await _native.setFocusAssist(mode);
+        final ok = res.status == NativeCapabilityStatus.available;
+        return DesktopActionResult(
+          executed: ok,
+          approved: true,
+          message: ok
+              ? 'Focus Assist set to $rawMode.'
+              : (res.message ?? 'Focus Assist unavailable.'),
+        );
+
+      case DesktopToolName.setDisplaySetting:
+        if (revalidated.arguments.containsKey('brightnessPercent')) {
+          final res = await _native.setDisplayBrightness(
+            revalidated.arguments['brightnessPercent'] as int,
+          );
+          final ok = res.status == NativeCapabilityStatus.available;
+          return DesktopActionResult(
+            executed: ok,
+            approved: true,
+            message: ok
+                ? 'Display brightness updated.'
+                : (res.message ?? 'Brightness control unavailable.'),
+          );
+        }
+        final res = await _native.setNightLight(
+          revalidated.arguments['nightLightEnabled'] as bool,
+        );
+        final ok = res.status == NativeCapabilityStatus.available;
+        return DesktopActionResult(
+          executed: ok,
+          approved: true,
+          message: ok
+              ? 'Night Light updated.'
+              : (res.message ?? 'Night Light control unavailable.'),
+        );
+
+      case DesktopToolName.controlAmbientMixer:
+        if (_onAmbientMixerAction == null) {
+          return const DesktopActionResult(
+            executed: false,
+            approved: true,
+            message: 'Ambient mixer handler is not attached.',
+          );
+        }
+        await _onAmbientMixerAction(revalidated.arguments);
+        return DesktopActionResult(
+          executed: true,
+          approved: true,
+          message: 'Ambient mixer action applied: ${revalidated.target}.',
         );
     }
   }

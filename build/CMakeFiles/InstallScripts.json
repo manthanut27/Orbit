@@ -1,0 +1,13 @@
+{
+	"InstallScripts" : 
+	[
+		"C:/Users/manthan/Desktop/dev projects/Orbit/build/cmake_install.cmake",
+		"C:/Users/manthan/Desktop/dev projects/Orbit/build/flutter/cmake_install.cmake",
+		"C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/cmake_install.cmake",
+		"C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/app_links/cmake_install.cmake",
+		"C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/url_launcher_windows/cmake_install.cmake",
+		"C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/jni/cmake_install.cmake",
+		"C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/jni/shared/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

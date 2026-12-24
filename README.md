@@ -1,10 +1,12 @@
-# Windows Productivity Companion — Project Documentation
+# Orbit — Project Documentation
 
-This repository contains the product specification, architecture, engineering rules, security model, delivery plan, and agent instructions for the Windows-only productivity companion.
+This repository contains the product specification, architecture, engineering rules, security model, delivery plan, and agent instructions for **Orbit**, the Windows-only productivity companion.
 
 ## Document map
 
 - `spec.md` — canonical product specification and scope.
+- `design.md` — Orbit visual design system, mood board, glass/blur tokens, drag physics, and Floating Paths Flutter background spec.
+- `phases.md` — phased implementation task tracker (Phases 1–9) with status, checklists, test cases, and exit gates.
 - `agents.md` — operating instructions for coding agents and contributors.
 - `docs/01-SRS.md` — software requirements, user stories, acceptance criteria.
 - `docs/02-SYSTEM-ARCHITECTURE.md` — component boundaries and data flows.
@@ -21,7 +23,7 @@ This repository contains the product specification, architecture, engineering ru
 
 ## Product summary
 
-A Windows desktop productivity companion that stays in the background, exposes a small hover target at the top-center edge of the display, and opens a customizable dashboard containing draggable and resizable productivity widgets. It supports offline work through an encrypted local cache and synchronizes with Supabase when connectivity returns.
+Orbit is a Windows desktop productivity companion that stays in the background, exposes a top-edge widget access system anchored at the top-center of the display, and opens a customizable dashboard containing draggable and resizable productivity widgets. It includes voice control and voice-to-prompt drafting for agentic AI IDEs, an optional power-aware live wallpaper, an intentional user-launched Full-Screen Mode workspace, Agentic Mode (Antigravity, Claude Code, and `/swarm` status indicators), and Windows workspace utilities across windowing/snap zones, focus/environment controls, opt-in developer widgets, and accessibility/hotkey profiles. It supports offline work through an encrypted local cache and synchronizes with Supabase when connectivity returns.
 
 ## Architecture at a glance
 
@@ -38,9 +40,11 @@ A Windows desktop productivity companion that stays in the background, exposes a
 
 - Windows desktop is the only target for the first release. Android APK is out of scope.
 - Supabase PostgreSQL is the cloud source of truth. SQLite is not a second authoritative database.
-- Every AI-proposed desktop action requires explicit user approval in the first release.
+- Every AI-proposed or voice-initiated desktop action requires explicit user approval in the first release.
+- Voice-to-prompt drafts for Antigravity and other agentic IDEs must be shown for user review and confirmation before dispatching.
 - Arbitrary shell execution is prohibited.
-- The overlay must not display over fullscreen applications or games.
+- The top-edge hover overlay must not display over third-party fullscreen applications or games. This is distinct from Orbit's own intentional, user-launched Full-Screen Mode workspace.
+- Agentic IDE and `/swarm` status detection must use safe, documented local signals or hooks without reading secrets or fabricating status.
 - Marketplace/custom third-party executable widgets are not part of the initial release unless separately approved.
 
 ## How to use these documents

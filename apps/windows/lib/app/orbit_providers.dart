@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -45,7 +46,17 @@ final geminiServiceProvider = Provider<GeminiService>((ref) {
   return GeminiService(secureStorage: ref.watch(secureStorageProvider));
 });
 
-// Overlay mode state
+// Phase 5: Top-Edge Floating Pill Island & Full-Screen Workspace state machine
+enum OrbitShellMode {
+  hiddenThirdPartyFullscreen,
+  collapsedPill,
+  expandedStrip,
+  dashboardOverlay,
+  fullScreenWorkspace,
+}
+
+enum LayoutMode { overlay, fullscreen }
+
 class OverlayModeNotifier extends Notifier<OverlayMode> {
   @override
   OverlayMode build() => OverlayMode.indicator;
@@ -59,6 +70,231 @@ class OverlayModeNotifier extends Notifier<OverlayMode> {
 final overlayModeProvider = NotifierProvider<OverlayModeNotifier, OverlayMode>(
   OverlayModeNotifier.new,
 );
+
+class OrbitShellModeNotifier extends Notifier<OrbitShellMode> {
+  @override
+  OrbitShellMode build() => OrbitShellMode.collapsedPill;
+
+  Future<void> setMode(OrbitShellMode mode) async {
+    // Orbit's user-launched Full-Screen Mode never self-hides on 3rd-party fullscreen checks.
+    if (mode == OrbitShellMode.hiddenThirdPartyFullscreen &&
+        state == OrbitShellMode.fullScreenWorkspace) {
+      return;
+    }
+    state = mode;
+    final mapped = switch (mode) {
+      OrbitShellMode.hiddenThirdPartyFullscreen => OverlayMode.hidden,
+      OrbitShellMode.collapsedPill => OverlayMode.indicator,
+      OrbitShellMode.expandedStrip => OverlayMode.strip,
+      OrbitShellMode.dashboardOverlay => OverlayMode.dashboard,
+      OrbitShellMode.fullScreenWorkspace => OverlayMode.fullscreen,
+    };
+    await ref.read(overlayModeProvider.notifier).setMode(mapped);
+  }
+
+  Future<void> applyFullscreenCheck(FullscreenCheckResult result) async {
+    if (state == OrbitShellMode.fullScreenWorkspace) return;
+    if (result.isThirdPartyFullscreen && !result.isSelfWindow) {
+      await setMode(OrbitShellMode.hiddenThirdPartyFullscreen);
+    } else if (!result.isThirdPartyFullscreen &&
+        state == OrbitShellMode.hiddenThirdPartyFullscreen) {
+      await setMode(OrbitShellMode.collapsedPill);
+    }
+  }
+}
+
+final orbitShellModeProvider =
+    NotifierProvider<OrbitShellModeNotifier, OrbitShellMode>(
+  OrbitShellModeNotifier.new,
+);
+
+class LayoutModeNotifier extends Notifier<LayoutMode> {
+  @override
+  LayoutMode build() => LayoutMode.overlay;
+
+  void setMode(LayoutMode mode) => state = mode;
+}
+
+final layoutModeProvider = NotifierProvider<LayoutModeNotifier, LayoutMode>(
+  LayoutModeNotifier.new,
+);
+
+class EditGridNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void toggle() => state = !state;
+  void setEditing(bool value) => state = value;
+}
+
+final editGridProvider = NotifierProvider<EditGridNotifier, bool>(
+  EditGridNotifier.new,
+);
+
+// Phase 5: Native platform status providers
+final powerStatusProvider = FutureProvider<PowerStatus>(
+  (ref) => ref.watch(nativeBridgeProvider).getPowerStatus(),
+);
+
+final systemMetricsProvider = FutureProvider<SystemMetricsSnapshot>(
+  (ref) => ref.watch(nativeBridgeProvider).readSystemMetrics(),
+);
+
+final detectedIdesProvider = FutureProvider<List<DetectedIdeStatus>>(
+  (ref) => ref.watch(nativeBridgeProvider).detectAgenticIdes(),
+);
+
+final virtualDesktopStateProvider = FutureProvider<VirtualDesktopState>(
+  (ref) => ref.watch(nativeBridgeProvider).getVirtualDesktops(),
+);
+
+final focusAssistStateProvider = FutureProvider<FocusAssistState>(
+  (ref) => ref.watch(nativeBridgeProvider).getFocusAssist(),
+);
+
+// Phase 5: Accessibility sync overrides (high-contrast & reduced-motion)
+class AccessibilityOverrides {
+  final bool highContrast;
+  final bool reducedMotion;
+
+  const AccessibilityOverrides({
+    this.highContrast = false,
+    this.reducedMotion = false,
+  });
+
+  AccessibilityOverrides copyWith({bool? highContrast, bool? reducedMotion}) =>
+      AccessibilityOverrides(
+        highContrast: highContrast ?? this.highContrast,
+        reducedMotion: reducedMotion ?? this.reducedMotion,
+      );
+}
+
+class AccessibilityOverridesNotifier extends Notifier<AccessibilityOverrides> {
+  @override
+  AccessibilityOverrides build() {
+    final db = ref.read(localDbProvider);
+    final hc = db.getPreference('a11y_high_contrast') == 'true';
+    final rm = db.getPreference('a11y_reduced_motion') == 'true';
+    return AccessibilityOverrides(highContrast: hc, reducedMotion: rm);
+  }
+
+  void setHighContrast(bool value) {
+    state = state.copyWith(highContrast: value);
+    ref.read(localDbProvider).setPreference('a11y_high_contrast', value.toString());
+  }
+
+  void setReducedMotion(bool value) {
+    state = state.copyWith(reducedMotion: value);
+    ref.read(localDbProvider).setPreference('a11y_reduced_motion', value.toString());
+  }
+}
+
+final accessibilityOverridesProvider =
+    NotifierProvider<AccessibilityOverridesNotifier, AccessibilityOverrides>(
+  AccessibilityOverridesNotifier.new,
+);
+
+// Phase 5: Global hotkey profiles with live collision & reserved OS shortcut feedback
+class HotkeyBindingState {
+  final String id;
+  final String label;
+  final String shortcut;
+  final HotkeyStatus status;
+  final String? message;
+
+  const HotkeyBindingState({
+    required this.id,
+    required this.label,
+    required this.shortcut,
+    this.status = HotkeyStatus.registered,
+    this.message,
+  });
+
+  HotkeyBindingState copyWith({
+    String? shortcut,
+    HotkeyStatus? status,
+    String? message,
+  }) =>
+      HotkeyBindingState(
+        id: id,
+        label: label,
+        shortcut: shortcut ?? this.shortcut,
+        status: status ?? this.status,
+        message: message,
+      );
+}
+
+class HotkeyProfilesNotifier extends Notifier<List<HotkeyBindingState>> {
+  @override
+  List<HotkeyBindingState> build() => const [
+        HotkeyBindingState(
+          id: 'open_orbit',
+          label: 'Expand Pill / Command',
+          shortcut: 'Ctrl+Space',
+        ),
+        HotkeyBindingState(
+          id: 'voice_control',
+          label: 'Voice Control',
+          shortcut: 'Ctrl+Shift+V',
+        ),
+        HotkeyBindingState(
+          id: 'fullscreen_mode',
+          label: 'Full-Screen Mode',
+          shortcut: 'Ctrl+Shift+F',
+        ),
+      ];
+
+  Future<HotkeyRegistrationResult> updateBinding(String id, String shortcut) async {
+    final trimmed = shortcut.trim();
+    final result = await ref
+        .read(nativeBridgeProvider)
+        .registerGlobalHotkey(id: id, shortcut: trimmed);
+
+    state = [
+      for (final item in state)
+        if (item.id == id)
+          item.copyWith(
+            shortcut: trimmed,
+            status: result.status,
+            message: result.message,
+          )
+        else
+          item,
+    ];
+    return result;
+  }
+}
+
+final hotkeyProfilesProvider =
+    NotifierProvider<HotkeyProfilesNotifier, List<HotkeyBindingState>>(
+  HotkeyProfilesNotifier.new,
+);
+
+// Phase 5: Window snap presets
+final windowSnapPresetsProvider = Provider<List<WindowSnapPreset>>((ref) {
+  return const [
+    WindowSnapPreset(
+      id: 'left_half',
+      name: 'Left Half',
+      zone: WindowSnapZone(xFraction: 0, yFraction: 0, widthFraction: 0.5, heightFraction: 1),
+    ),
+    WindowSnapPreset(
+      id: 'right_half',
+      name: 'Right Half',
+      zone: WindowSnapZone(xFraction: 0.5, yFraction: 0, widthFraction: 0.5, heightFraction: 1),
+    ),
+    WindowSnapPreset(
+      id: 'focus_center',
+      name: 'Focus Center',
+      zone: WindowSnapZone(xFraction: 0.15, yFraction: 0.1, widthFraction: 0.7, heightFraction: 0.8),
+    ),
+    WindowSnapPreset(
+      id: 'top_half',
+      name: 'Top Half',
+      zone: WindowSnapZone(xFraction: 0, yFraction: 0, widthFraction: 1, heightFraction: 0.5),
+    ),
+  ];
+});
 
 // Dashboard opacity & theme state
 class AppearanceNotifier extends Notifier<double> {
@@ -404,6 +640,33 @@ List<WidgetPlacement> defaultWidgets() => const [
     ];
 
 class LayoutsNotifier extends Notifier<List<Map<String, dynamic>>> {
+  /// Crash-safe parser for layout payloads. Falls back to [defaultWidgets] if
+  /// the input is malformed, invalid JSON, or missing valid widget entries.
+  static List<WidgetPlacement> safeParseWidgets(dynamic rawLayout) {
+    try {
+      dynamic decoded = rawLayout;
+      if (decoded is String) {
+        decoded = jsonDecode(decoded);
+      }
+      if (decoded is! Map<String, dynamic>) {
+        return defaultWidgets();
+      }
+      final rawWidgets = decoded['widgets'];
+      if (rawWidgets is! List || rawWidgets.isEmpty) {
+        return defaultWidgets();
+      }
+      final parsed = <WidgetPlacement>[];
+      for (final item in rawWidgets) {
+        if (item is Map<String, dynamic>) {
+          parsed.add(WidgetPlacement.fromJson(item));
+        }
+      }
+      return parsed.isEmpty ? defaultWidgets() : parsed;
+    } catch (_) {
+      return defaultWidgets();
+    }
+  }
+
   @override
   List<Map<String, dynamic>> build() {
     final existing = ref.read(localDbProvider).listEntities('layout');
@@ -412,6 +675,7 @@ class LayoutsNotifier extends Notifier<List<Map<String, dynamic>>> {
       final initial = {
         'id': id,
         'name': 'Default Workspace',
+        'mode': 'overlay',
         'is_default': true,
         'schema_version': 1,
         'layout': {'widgets': defaultWidgets().map((w) => w.toJson()).toList()},
@@ -427,7 +691,7 @@ class LayoutsNotifier extends Notifier<List<Map<String, dynamic>>> {
     return existing;
   }
 
-  void createLayout(String name) {
+  void createLayout(String name, {String mode = 'overlay'}) {
     final id = _uuid.v4();
     ref.read(localDbProvider).writeEntityAndEnqueue(
       entityType: 'layout',
@@ -436,6 +700,7 @@ class LayoutsNotifier extends Notifier<List<Map<String, dynamic>>> {
       entityData: {
         'id': id,
         'name': name,
+        'mode': mode,
         'is_default': false,
         'schema_version': 1,
         'layout': {'widgets': defaultWidgets().map((w) => w.toJson()).toList()},
@@ -519,5 +784,3 @@ final clipboardHistoryProvider =
     NotifierProvider<ClipboardHistoryNotifier, List<Map<String, dynamic>>>(
   ClipboardHistoryNotifier.new,
 );
-
-// Unused import guard removed
