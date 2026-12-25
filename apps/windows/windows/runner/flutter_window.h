@@ -6,6 +6,9 @@
 
 #include <memory>
 
+#include "audio_capture_bridge.h"
+#include "hotkey_bridge.h"
+#include "smtc_bridge.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -28,6 +31,15 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // Zero-token Windows SMTC media session bridge ("orbit/smtc").
+  SmtcBridge smtc_bridge_;
+
+  // Win32 global hotkey bridge ("orbit/hotkeys").
+  HotkeyBridge hotkey_bridge_;
+
+  // In-memory Win32 audio capture bridge ("orbit/audio_capture").
+  AudioCaptureBridge audio_capture_bridge_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

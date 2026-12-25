@@ -38,6 +38,78 @@ void main() {
         ),
         throwsArgumentError,
       );
+      expect(
+        () => DesktopToolValidator.validateProposal(
+          'open_application',
+          {'type': 'app', 'target': 'javascript:alert(1)'},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => DesktopToolValidator.validateProposal(
+          'open_application',
+          {'type': 'app', 'target': 'file:///C:/Windows/System32/cmd.exe'},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => DesktopToolValidator.validateProposal(
+          'open_application',
+          {'type': 'url', 'target': 'file:///C:/secret.txt'},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => DesktopToolValidator.validateProposal(
+          'open_application',
+          {'type': 'shell', 'target': 'whatsapp'},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => DesktopToolValidator.validateProposal(
+          'open_application',
+          {'type': 'app', 'target': 'whatsapp\nwhoami'},
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('open_application accepts clean desktop/Store app aliases and https URLs', () {
+      for (final alias in const [
+        'whatsapp',
+        'spotify',
+        'chrome',
+        'edge',
+        'discord',
+        'slack',
+        'telegram',
+        'vs code',
+        'antigravity',
+        'claude',
+        'chatgpt',
+        'notepad',
+        'calculator',
+        'explorer',
+        'terminal',
+        'settings',
+      ]) {
+        final action = DesktopToolValidator.validateProposal(
+          'open_application',
+          {'type': 'app', 'target': alias},
+        );
+        expect(action.tool, DesktopToolName.openApplication);
+        expect(action.target, alias);
+        expect(action.arguments['type'], 'app');
+        expect(action.requiresExplicitApproval, isTrue);
+      }
+
+      final urlAction = DesktopToolValidator.validateProposal(
+        'open_application',
+        {'type': 'url', 'target': 'https://github.com'},
+      );
+      expect(urlAction.arguments['type'], 'url');
+      expect(urlAction.target, 'https://github.com');
     });
 
     test('validates and rejects invalid schemas for all 6 new typed tools', () {
@@ -136,19 +208,154 @@ void main() {
       expect(rejected.approved, isFalse);
     });
 
-    testWidgets('ActionApprovalDialog displays safety badges and Awaiting Approval pill', (tester) async {
+    testWidgets('ActionApprovalDialog displays summary, safety badges, autofocuses Approve, and handles Esc', (tester) async {
       final action = DesktopToolValidator.validateProposal('set_focus_assist', {'mode': 'priorityOnly'});
       await tester.pumpWidget(_wrap(ActionApprovalDialog(action: action)));
       expect(find.text('Approve Desktop Action'), findsOneWidget);
+      expect(find.text(action.summary), findsOneWidget);
       expect(find.text('Awaiting Approval'), findsOneWidget);
       expect(find.text('Schema Validated'), findsOneWidget);
       expect(find.text('No Arbitrary Shell'), findsOneWidget);
       expect(find.text('Reject'), findsOneWidget);
       expect(find.text('Approve & Execute'), findsOneWidget);
+
+      final approveButton = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('Approve & Execute'),
+          matching: find.byType(FilledButton),
+        ),
+      );
+      expect(approveButton.autofocus, isTrue);
+    });
+
+    test('draft_whatsapp_message validates schema, sanitizes phone, and encodes URI', () async {
+      final action = DesktopToolValidator.validateProposal(
+        'draft_whatsapp_message',
+        {'message': "Hi, it's Orbit AI testing the application"},
+      );
+      expect(action.tool, DesktopToolName.draftWhatsappMessage);
+      expect(action.requiresExplicitApproval, isTrue);
+      expect(action.modifiesDataOrCaptures, isFalse);
+      expect(action.target, 'WhatsApp draft');
+      expect(action.arguments['message'], "Hi, it's Orbit AI testing the application");
+      expect(action.arguments.containsKey('phone'), isFalse);
+
+      final withPhone = DesktopToolValidator.validateProposal(
+        'draft_whatsapp_message',
+        {
+          'message': 'Hello & welcome? #test',
+          'phone': '+1 (555) 123-4567',
+        },
+      );
+      expect(withPhone.arguments['phone'], '15551234567');
+      expect(withPhone.target, 'WhatsApp (15551234567)');
+
+      final encodedNoPhone = DesktopToolValidator.buildWhatsappSendUri(
+        message: "Hi, it's Orbit AI testing the application",
+      );
+      expect(
+        encodedNoPhone,
+        'whatsapp://send?text=${Uri.encodeQueryComponent("Hi, it's Orbit AI testing the application")}',
+      );
+
+      final encodedWithPhone = DesktopToolValidator.buildWhatsappSendUri(
+        message: 'Hello & welcome? #test',
+        phone: '15551234567',
+      );
+      expect(
+        encodedWithPhone,
+        'whatsapp://send?phone=15551234567&text=${Uri.encodeQueryComponent('Hello & welcome? #test')}',
+      );
+
+      // Invalid schemas must be rejected.
+      expect(
+        () => DesktopToolValidator.validateProposal('draft_whatsapp_message', {}),
+        throwsArgumentError,
+      );
+      expect(
+        () => DesktopToolValidator.validateProposal('draft_whatsapp_message', {'message': '   '}),
+        throwsArgumentError,
+      );
+      expect(
+        () => DesktopToolValidator.validateProposal(
+          'draft_whatsapp_message',
+          {'message': 'a' * 1001},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => DesktopToolValidator.validateProposal(
+          'draft_whatsapp_message',
+          {'message': 'bad\u0000msg'},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => DesktopToolValidator.validateProposal(
+          'draft_whatsapp_message',
+          {'message': 'line1\nline2'},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => DesktopToolValidator.validateProposal(
+          'draft_whatsapp_message',
+          {'message': 'ok', 'phone': '12345'},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => DesktopToolValidator.validateProposal(
+          'draft_whatsapp_message',
+          {'message': 'ok', 'phone': '1234567890123456'},
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => DesktopToolValidator.validateProposal(
+          'draft_whatsapp_message',
+          {'message': 'ok', 'phone': '+1-555-CALL-ME'},
+        ),
+        throwsArgumentError,
+      );
+
+      // Approval gate: reject prevents launch; approve launches validated whatsapp_uri.
+      final mockBridge = MockWindowsNativeBridge();
+      final executor = DesktopActionExecutor(
+        native: mockBridge,
+        api: OrbitApiClient(
+          baseUrl: 'https://example.invalid',
+          tokenProvider: () async => null,
+        ),
+        onCreateTask: (_, _) async {},
+        onUpdateTask: (_) async {},
+      );
+
+      final rejected = await executor.executeApproved(withPhone, userApproved: false);
+      expect(rejected.executed, isFalse);
+      expect(rejected.approved, isFalse);
+      expect(mockBridge.launchedTargets, isEmpty);
+
+      final approved = await executor.executeApproved(withPhone, userApproved: true);
+      expect(approved.executed, isTrue);
+      expect(approved.approved, isTrue);
+      expect(
+        mockBridge.launchedTargets,
+        ['whatsapp_uri:$encodedWithPhone'],
+      );
     });
   });
 
-  group('Gemini BYO key redaction', () {
+  group('Gemini BYO key redaction & tool declarations', () {
+    test('declares all 16 allowlisted DesktopToolName tools in GeminiService', () {
+      final declaredNames = GeminiService.declaredTools
+          .map((t) => t['name'] as String)
+          .toSet();
+      final allowlistNames = DesktopToolName.values.map((t) => t.wireName).toSet();
+      expect(declaredNames.length, 16);
+      expect(declaredNames, allowlistNames);
+    });
+
     test('redactApiKey strips known keys, AIza tokens, and query key params', () {
       const fakeKey = 'AIzaSyFakeSecretKeyValue1234567890';
       final raw = 'Failed GET https://example.com?key=$fakeKey error=$fakeKey';
@@ -210,14 +417,18 @@ void main() {
                 source: 'antigravity',
                 isRunning: true,
                 state: AgenticTaskState.working,
-                swarmState: AgenticTaskState.working,
                 updatedAt: now.subtract(const Duration(seconds: 10)),
               ),
               DetectedIdeStatus(
-                source: 'claude_code',
+                source: 'claude_desktop',
                 isRunning: true,
                 state: AgenticTaskState.done,
                 updatedAt: now.subtract(const Duration(minutes: 5)),
+              ),
+              const DetectedIdeStatus(
+                source: 'chatgpt_desktop',
+                isRunning: false,
+                state: AgenticTaskState.unknown,
               ),
             ],
             workflows: const [
@@ -242,9 +453,9 @@ void main() {
         ),
       );
 
-      expect(find.text('Antigravity · Working'), findsOneWidget);
-      expect(find.text('/swarm · Working'), findsOneWidget);
-      expect(find.text('Claude Code · Unknown'), findsOneWidget);
+      expect(find.text('Antigravity IDE · Working'), findsOneWidget);
+      expect(find.text('Claude · Unknown'), findsOneWidget);
+      expect(find.text('ChatGPT · Unknown'), findsOneWidget);
       expect(find.text('Ship PR'), findsOneWidget);
       expect(find.text('Run analyzer'), findsOneWidget);
     });

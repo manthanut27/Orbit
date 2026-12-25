@@ -134,8 +134,8 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
-  HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+  HWND window = CreateWindowEx(
+      WS_EX_TOOLWINDOW | WS_EX_TOPMOST, window_class, title.c_str(), WS_POPUP,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
@@ -145,6 +145,11 @@ bool Win32Window::Create(const std::wstring& title,
   }
 
   UpdateTheme(window);
+
+  // Commit frameless WS_POPUP style immediately so no non-client frame paints.
+  SetWindowPos(window, nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                   SWP_NOACTIVATE);
 
   return OnCreate();
 }
@@ -179,6 +184,29 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_NCCALCSIZE:
+      // Remove all non-client area so no caption/titlebar/border/[x] can exist.
+      if (wparam == TRUE) {
+        return 0;
+      }
+      break;
+
+    case WM_NCPAINT:
+      // Never allow Windows to paint a non-client frame.
+      return 0;
+
+    case WM_NCACTIVATE:
+      // Prevent Windows from painting a classic white/silver inactive titlebar
+      // when the window loses focus or sits idle.
+      return TRUE;
+
+    case WM_CLOSE:
+      if (!quit_on_close_) {
+        ShowWindow(hwnd, SW_HIDE);
+        return 0;
+      }
+      break;
+
     case WM_DESTROY:
       window_handle_ = nullptr;
       Destroy();

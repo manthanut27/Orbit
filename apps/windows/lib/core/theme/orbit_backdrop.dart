@@ -144,10 +144,13 @@ class _OrbitBackdropState extends State<OrbitBackdrop>
 
   bool _shouldAnimate(BuildContext context) {
     final sysReduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
     return widget.animate &&
         !widget.onBattery &&
         !widget.reducedMotion &&
-        !sysReduced;
+        !sysReduced &&
+        tickerEnabled &&
+        widget.intensity > 0.005;
   }
 
   void _syncAnimationState(BuildContext context) {
@@ -269,7 +272,7 @@ class _FloatingPathsPainter extends CustomPainter {
       Offset.zero & size,
       Paint()..color = OrbitTokens.bgCanvas,
     );
-    if (size.isEmpty) return;
+    if (size.isEmpty || intensity <= 0.005) return;
 
     canvas.save();
     final scaleX = size.width / OrbitBackdrop.viewBoxSize.width;

@@ -15,6 +15,14 @@ const syncEntityTypeSchema = z.enum([
   'shortcut',
   'bookmark',
   'settings',
+  'voice_macro',
+  'wallpaper',
+  'agentic_workflow',
+  'ide_preference',
+  'window_snap_preset',
+  'quick_launch_profile',
+  'hotkey_profile',
+  'ambient_audio_preset',
 ]);
 
 type SyncEntityType = z.infer<typeof syncEntityTypeSchema>;
@@ -30,6 +38,14 @@ const ENTITY_TABLE_MAP: Record<SyncEntityType, string> = {
   shortcut: 'shortcuts',
   bookmark: 'bookmarks',
   settings: 'user_settings',
+  voice_macro: 'voice_macros',
+  wallpaper: 'wallpapers',
+  agentic_workflow: 'agentic_workflows',
+  ide_preference: 'ide_integration_preferences',
+  window_snap_preset: 'window_snap_presets',
+  quick_launch_profile: 'quick_launch_profiles',
+  hotkey_profile: 'hotkey_profiles',
+  ambient_audio_preset: 'ambient_audio_presets',
 };
 
 const CONFLICT_CHECKED_ENTITIES = new Set<SyncEntityType>([
@@ -37,6 +53,13 @@ const CONFLICT_CHECKED_ENTITIES = new Set<SyncEntityType>([
   'note',
   'reminder',
   'layout',
+  'voice_macro',
+  'wallpaper',
+  'agentic_workflow',
+  'window_snap_preset',
+  'quick_launch_profile',
+  'hotkey_profile',
+  'ambient_audio_preset',
 ]);
 
 const SOFT_DELETE_ENTITIES = new Set<SyncEntityType>([
@@ -47,6 +70,14 @@ const SOFT_DELETE_ENTITIES = new Set<SyncEntityType>([
   'layout',
   'shortcut',
   'bookmark',
+  'voice_macro',
+  'wallpaper',
+  'agentic_workflow',
+  'ide_preference',
+  'window_snap_preset',
+  'quick_launch_profile',
+  'hotkey_profile',
+  'ambient_audio_preset',
 ]);
 
 const syncMutationSchema = z.object({
@@ -97,6 +128,41 @@ export function sanitizeSyncPayload(
     sanitized.user_id = userId;
   }
   return sanitized;
+}
+
+/** Validates mandatory safety invariants for Phase 2 entities pushed via /v1/sync/push. */
+function validatePhase2SyncPayload(
+  entityType: SyncEntityType,
+  sanitized: Record<string, unknown>,
+): string | null {
+  if (entityType === 'voice_macro') {
+    if (sanitized.requires_confirmation === false) {
+      return 'voice_macro requires_confirmation cannot be false';
+    }
+    sanitized.requires_confirmation = true;
+  } else if (entityType === 'ide_preference') {
+    if (sanitized.prompt_handoff_confirmation === false) {
+      return 'ide_preference prompt_handoff_confirmation cannot be false';
+    }
+    sanitized.prompt_handoff_confirmation = true;
+  } else if (entityType === 'wallpaper') {
+    if (sanitized.storage_path) {
+      const storagePath = String(sanitized.storage_path);
+      if (
+        !storagePath.startsWith(`${String(sanitized.user_id)}/`) ||
+        storagePath.includes('..')
+      ) {
+        return 'wallpaper storage_path must belong to authenticated user';
+      }
+      if (
+        sanitized.source_kind !== 'cloud_synced' ||
+        !sanitized.storage_consent_at
+      ) {
+        return 'wallpaper storage_path requires source_kind="cloud_synced" and storage_consent_at';
+      }
+    }
+  }
+  return null;
 }
 
 export function registerSyncRoutes(app: FastifyInstance) {
@@ -229,6 +295,20 @@ export function registerSyncRoutes(app: FastifyInstance) {
             mutation.entityType,
           );
 
+          const safetyError = validatePhase2SyncPayload(mutation.entityType, sanitized);
+          if (safetyError) {
+            result = {
+              mutationId: mutation.mutationId,
+              entityType: mutation.entityType,
+              entityId: mutation.entityId,
+              status: 'rejected',
+              idempotentReplay: false,
+              reason: safetyError,
+            };
+            results.push(result);
+            continue;
+          }
+
           const { data: upserted, error: upsertErr } = await request.supabase
             .from(table)
             .upsert(sanitized, { onConflict: idCol })
@@ -305,6 +385,14 @@ export function registerSyncRoutes(app: FastifyInstance) {
               shortcuts: z.array(z.record(z.unknown())),
               bookmarks: z.array(z.record(z.unknown())),
               user_settings: z.array(z.record(z.unknown())),
+              voice_macros: z.array(z.record(z.unknown())),
+              wallpapers: z.array(z.record(z.unknown())),
+              agentic_workflows: z.array(z.record(z.unknown())),
+              ide_integration_preferences: z.array(z.record(z.unknown())),
+              window_snap_presets: z.array(z.record(z.unknown())),
+              quick_launch_profiles: z.array(z.record(z.unknown())),
+              hotkey_profiles: z.array(z.record(z.unknown())),
+              ambient_audio_presets: z.array(z.record(z.unknown())),
             }),
           }),
           401: errorEnvelopeSchema,
@@ -327,6 +415,14 @@ export function registerSyncRoutes(app: FastifyInstance) {
         'shortcuts',
         'bookmarks',
         'user_settings',
+        'voice_macros',
+        'wallpapers',
+        'agentic_workflows',
+        'ide_integration_preferences',
+        'window_snap_presets',
+        'quick_launch_profiles',
+        'hotkey_profiles',
+        'ambient_audio_presets',
       ] as const;
 
       const responses = await Promise.all(
@@ -356,6 +452,14 @@ export function registerSyncRoutes(app: FastifyInstance) {
         shortcuts: responses[7]?.data ?? [],
         bookmarks: responses[8]?.data ?? [],
         user_settings: responses[9]?.data ?? [],
+        voice_macros: responses[10]?.data ?? [],
+        wallpapers: responses[11]?.data ?? [],
+        agentic_workflows: responses[12]?.data ?? [],
+        ide_integration_preferences: responses[13]?.data ?? [],
+        window_snap_presets: responses[14]?.data ?? [],
+        quick_launch_profiles: responses[15]?.data ?? [],
+        hotkey_profiles: responses[16]?.data ?? [],
+        ambient_audio_presets: responses[17]?.data ?? [],
       };
 
       const hasMore = Object.values(changes).some((arr) => arr.length === limit);

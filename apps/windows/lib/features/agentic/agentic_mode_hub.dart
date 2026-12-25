@@ -52,6 +52,8 @@ class AgenticModeHub extends StatefulWidget {
   final DateTime? nowOverride;
   final Duration maxSignalAge;
   final ValueChanged<bool>? onToggleEnabled;
+  final ValueChanged<String>? onOpenApp;
+  final VoidCallback? onOpenStatusFolder;
 
   const AgenticModeHub({
     super.key,
@@ -61,6 +63,8 @@ class AgenticModeHub extends StatefulWidget {
     this.nowOverride,
     this.maxSignalAge = const Duration(seconds: 60),
     this.onToggleEnabled,
+    this.onOpenApp,
+    this.onOpenStatusFolder,
   });
 
   @override
@@ -80,9 +84,10 @@ class _AgenticModeHubState extends State<AgenticModeHub> {
   @override
   Widget build(BuildContext context) {
     final now = widget.nowOverride ?? DateTime.now();
-    final runningIde = widget.detectedIdes.any((i) => i.isRunning);
     final antigravity = widget.detectedIdes.where((i) => i.source == 'antigravity').firstOrNull;
-    final claude = widget.detectedIdes.where((i) => i.source == 'claude_code').firstOrNull;
+    final claude = widget.detectedIdes.where((i) => i.source == 'claude_desktop').firstOrNull;
+    final chatgpt = widget.detectedIdes.where((i) => i.source == 'chatgpt_desktop').firstOrNull;
+    final runningIde = antigravity?.isRunning ?? false;
 
     final agState = antigravity == null
         ? AgenticTaskState.unknown
@@ -92,19 +97,19 @@ class _AgenticModeHubState extends State<AgenticModeHub> {
             maxAge: widget.maxSignalAge,
             now: now,
           );
-    final swarmState = antigravity?.swarmState == null
-        ? AgenticTaskState.unknown
-        : DetectedIdeStatus.resolveFreshState(
-            antigravity!.swarmState!,
-            antigravity.updatedAt,
-            maxAge: widget.maxSignalAge,
-            now: now,
-          );
     final claudeState = claude == null
         ? AgenticTaskState.unknown
         : DetectedIdeStatus.resolveFreshState(
             claude.state,
             claude.updatedAt,
+            maxAge: widget.maxSignalAge,
+            now: now,
+          );
+    final chatgptState = chatgpt == null
+        ? AgenticTaskState.unknown
+        : DetectedIdeStatus.resolveFreshState(
+            chatgpt.state,
+            chatgpt.updatedAt,
             maxAge: widget.maxSignalAge,
             now: now,
           );
@@ -172,11 +177,87 @@ class _AgenticModeHubState extends State<AgenticModeHub> {
             spacing: OrbitTokens.spaceSm,
             runSpacing: OrbitTokens.spaceXs,
             children: [
-              _StatusChip(title: 'Antigravity', state: agState),
-              _StatusChip(title: '/swarm', state: swarmState),
-              _StatusChip(title: 'Claude Code', state: claudeState),
+              _StatusChip(
+                title: 'Antigravity IDE',
+                state: agState,
+                isRunning: antigravity?.isRunning ?? false,
+                labelOverride: antigravity?.label,
+              ),
+              _StatusChip(
+                title: 'Claude',
+                state: claudeState,
+                isRunning: claude?.isRunning ?? false,
+                labelOverride: claude?.label,
+              ),
+              _StatusChip(
+                title: 'ChatGPT',
+                state: chatgptState,
+                isRunning: chatgpt?.isRunning ?? false,
+                labelOverride: chatgpt?.label,
+              ),
             ],
           ),
+          if ((antigravity?.isRunning == true && agState == AgenticTaskState.idle) ||
+              (claude?.isRunning == true && claudeState == AgenticTaskState.idle) ||
+              (chatgpt?.isRunning == true && chatgptState == AgenticTaskState.idle)) ...[
+            const SizedBox(height: 6),
+            const Text(
+              'Running without hook — live Working/Done reads %LOCALAPPDATA%\\Orbit\\status\\<app>.json',
+              style: TextStyle(fontSize: 10, color: OrbitTokens.textMuted),
+            ),
+          ],
+          if (widget.onOpenApp != null || widget.onOpenStatusFolder != null) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (widget.onOpenApp != null) ...[
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      side: const BorderSide(color: OrbitTokens.borderHairline),
+                    ),
+                    onPressed: () => widget.onOpenApp!('antigravity'),
+                    icon: const Icon(Icons.code, size: 13),
+                    label: const Text('Open Antigravity', style: TextStyle(fontSize: 11)),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      side: const BorderSide(color: OrbitTokens.borderHairline),
+                    ),
+                    onPressed: () => widget.onOpenApp!('claude'),
+                    icon: const Icon(Icons.chat_bubble_outline, size: 13),
+                    label: const Text('Open Claude', style: TextStyle(fontSize: 11)),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      side: const BorderSide(color: OrbitTokens.borderHairline),
+                    ),
+                    onPressed: () => widget.onOpenApp!('chatgpt'),
+                    icon: const Icon(Icons.auto_awesome, size: 13),
+                    label: const Text('Open ChatGPT', style: TextStyle(fontSize: 11)),
+                  ),
+                ],
+                if (widget.onOpenStatusFolder != null)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      side: const BorderSide(color: OrbitTokens.borderHairline),
+                    ),
+                    onPressed: widget.onOpenStatusFolder,
+                    icon: const Icon(Icons.folder_open_outlined, size: 13),
+                    label: const Text('Status Hooks', style: TextStyle(fontSize: 11)),
+                  ),
+              ],
+            ),
+          ],
           if (widget.workflows.isNotEmpty) ...[
             const SizedBox(height: OrbitTokens.spaceMd),
             for (final wf in widget.workflows) ...[
@@ -233,30 +314,51 @@ class _AgenticModeHubState extends State<AgenticModeHub> {
 class _StatusChip extends StatelessWidget {
   final String title;
   final AgenticTaskState state;
+  final bool isRunning;
+  final String? labelOverride;
 
-  const _StatusChip({required this.title, required this.state});
+  const _StatusChip({
+    required this.title,
+    required this.state,
+    this.isRunning = false,
+    this.labelOverride,
+  });
 
   @override
   Widget build(BuildContext context) {
     final tone = toneForAgenticState(state);
+    final showRunning =
+        isRunning && state == AgenticTaskState.idle && labelOverride == 'Running';
+    // Keep Running visually distinct from Working (never pretend an idle app is working).
+    final displayTone = showRunning ? OrbitStatusTone.idle : tone;
+    final displayLabel = showRunning ? 'Running' : tone.label;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: tone.color.withValues(alpha: 0.14),
+        color: displayTone.color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(OrbitTokens.radiusPill),
-        border: Border.all(color: tone.color.withValues(alpha: 0.45)),
+        border: Border.all(color: displayTone.color.withValues(alpha: 0.45)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(tone.icon, size: 12, color: tone.color),
+          Icon(
+            showRunning ? Icons.check_circle_outline : displayTone.icon,
+            size: 12,
+            color: displayTone.color,
+          ),
           const SizedBox(width: 4),
-          Text(
-            '$title · ${tone.label}',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: tone.color,
+          Flexible(
+            child: Text(
+              '$title · $displayLabel',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: displayTone.color,
+              ),
             ),
           ),
         ],

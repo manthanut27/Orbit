@@ -162,7 +162,7 @@ void main() {
       await container.read(overlayModeProvider.notifier).setMode(OverlayMode.dashboard);
       await tester.pumpAndSettle();
 
-      expect(find.text('Orbit'), findsOneWidget);
+      expect(find.text('Orbit'), findsWidgets);
       expect(find.text('TASKS'), findsOneWidget);
       expect(find.text('FOCUS TIMER'), findsOneWidget);
       expect(find.text('NOTES'), findsOneWidget);

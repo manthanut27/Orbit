@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,11 +8,20 @@ import '../../app/orbit_providers.dart';
 import '../../core/theme/orbit_backdrop.dart';
 import '../../core/theme/orbit_glass.dart';
 import '../../core/theme/orbit_tokens.dart';
+import '../../platform/windows/local_dev_probe.dart';
 import '../../platform/windows/windows_native_bridge.dart';
+import '../dashboard/productivity_widgets.dart';
+import '../dashboard/utility_widgets.dart';
+import '../dev_utilities/dev_utilities_widgets.dart';
 import '../settings/settings_dialog.dart';
+import '../spotify/spotify_widget.dart';
+import '../voice/voice_control_sheet.dart';
+import '../wallpaper/wallpaper_controller.dart';
+import '../wallpaper/wallpaper_picker_sheet.dart';
 
 /// Intentional, user-launched Orbit Full-Screen Mode workspace (design.md §4/§6, docs/04 §4).
-/// Distinct from hiding the top-edge overlay over third-party fullscreen apps/games.
+/// Layered behind normal apps (`isAlwaysOnTop = false`, taskbar visible) so any app the user
+/// clicks opens cleanly over Full-Screen Mode.
 class FullscreenWorkspace extends ConsumerStatefulWidget {
   final bool animateBackdrop;
   final VoidCallback onExit;
@@ -28,14 +38,69 @@ class FullscreenWorkspace extends ConsumerStatefulWidget {
 
 class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
   static const int _initialSeconds = 25 * 60;
-  int _remainingSeconds = _initialSeconds;
+  final ValueNotifier<int> _remainingSeconds = ValueNotifier<int>(_initialSeconds);
   bool _running = false;
   Timer? _timer;
   String? _feedback;
+  bool _restoredWallpaper = false;
+
+  List<LocalPortEntry> _ports = const [];
+  List<GitRepoEntry> _gitRepos = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _restoreWallpaperOnce();
+      _refreshDevUtilities();
+    });
+  }
+
+  Future<void> _restoreWallpaperOnce() async {
+    if (_restoredWallpaper) return;
+    _restoredWallpaper = true;
+    final power = ref.read(powerStatusProvider).value ?? const PowerStatus.unavailable();
+    await ref.read(wallpaperControllerProvider.notifier).restorePersisted(power: power);
+  }
+
+  void _refreshDevUtilities() {
+    if (!mounted) return;
+    final foundRepos = detectRecentEditorRepos();
+    final map = {for (final r in _gitRepos) r.path.toLowerCase(): r};
+    for (final path in foundRepos) {
+      map[path.toLowerCase()] = readLocalGitRepoReadOnly(path);
+    }
+    setState(() {
+      _ports = scanLoopbackListeningPorts();
+      _gitRepos = map.values.toList();
+    });
+  }
+
+  void _refreshPorts() {
+    if (!mounted) return;
+    setState(() => _ports = scanLoopbackListeningPorts());
+  }
+
+  void _detectEditorRepos() {
+    final found = detectRecentEditorRepos();
+    if (found.isEmpty) {
+      _showFeedback('No recent local Git repositories detected');
+      return;
+    }
+    setState(() {
+      final map = {for (final r in _gitRepos) r.path.toLowerCase(): r};
+      for (final path in found) {
+        map[path.toLowerCase()] = readLocalGitRepoReadOnly(path);
+      }
+      _gitRepos = map.values.toList();
+    });
+  }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _remainingSeconds.dispose();
     super.dispose();
   }
 
@@ -47,24 +112,22 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
     }
     setState(() => _running = true);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_remainingSeconds <= 1) {
+      if (_remainingSeconds.value <= 1) {
         _timer?.cancel();
-        setState(() {
-          _remainingSeconds = 0;
-          _running = false;
-        });
+        _remainingSeconds.value = 0;
+        if (mounted) {
+          setState(() => _running = false);
+        }
       } else {
-        setState(() => _remainingSeconds--);
+        _remainingSeconds.value--;
       }
     });
   }
 
   void _resetTimer() {
     _timer?.cancel();
-    setState(() {
-      _running = false;
-      _remainingSeconds = _initialSeconds;
-    });
+    _remainingSeconds.value = _initialSeconds;
+    setState(() => _running = false);
   }
 
   void _showFeedback(String msg) {
@@ -77,6 +140,17 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
     });
   }
 
+  Future<void> _openWallpaperPicker() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: EdgeInsets.all(24),
+        child: WallpaperPickerSheet(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final powerAsync = ref.watch(powerStatusProvider);
@@ -84,8 +158,8 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
     final vdAsync = ref.watch(virtualDesktopStateProvider);
     final faAsync = ref.watch(focusAssistStateProvider);
     final a11y = ref.watch(accessibilityOverridesProvider);
-    final tasks = ref.watch(tasksProvider);
     final snapPresets = ref.watch(windowSnapPresetsProvider);
+    final wp = ref.watch(wallpaperControllerProvider);
 
     final power = powerAsync.value;
     final onBattery = power != null && power.isAvailable && !power.isOnAc;
@@ -93,17 +167,23 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
     final highContrast = a11y.highContrast || (MediaQuery.maybeHighContrastOf(context) ?? false);
     final reducedMotion = a11y.reducedMotion || (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
 
-    final mins = (_remainingSeconds ~/ 60).toString().padLeft(2, '0');
-    final secs = (_remainingSeconds % 60).toString().padLeft(2, '0');
-    final progress = _remainingSeconds / _initialSeconds;
-
-    final wallpaperBadge = switch (power) {
-      null => ('Live Wallpaper · Power Unknown', OrbitStatusTone.unknown),
-      PowerStatus(isAvailable: false) => ('Live Wallpaper · Power Unknown', OrbitStatusTone.unknown),
-      PowerStatus(isOnAc: true) => ('Live Wallpaper · Active (AC)', OrbitStatusTone.done),
-      _ when lowBattery => ('Paused — Low Battery', OrbitStatusTone.paused),
-      _ => ('Paused — On Battery', OrbitStatusTone.paused),
-    };
+    final wallpaperBadge = wp.hasImageWallpaper
+        ? ('Wallpaper · Image Active', OrbitStatusTone.done)
+        : wp.hasVideoWallpaper
+            ? switch (wp.playbackState) {
+                WallpaperPlaybackState.liveAc => ('Video · AC (No Decoder)', OrbitStatusTone.paused),
+                WallpaperPlaybackState.pausedLowBattery => ('Video · Paused (Low Battery)', OrbitStatusTone.paused),
+                WallpaperPlaybackState.pausedOnBattery => ('Video · Paused (Battery)', OrbitStatusTone.paused),
+                WallpaperPlaybackState.pausedManual => ('Video · Paused', OrbitStatusTone.paused),
+                _ => ('Video · Power Unknown', OrbitStatusTone.unknown),
+              }
+            : switch (power) {
+                null => ('Backdrop · Power Unknown', OrbitStatusTone.unknown),
+                PowerStatus(isAvailable: false) => ('Backdrop · Power Unknown', OrbitStatusTone.unknown),
+                PowerStatus(isOnAc: true) => ('Backdrop · Active (AC)', OrbitStatusTone.done),
+                _ when lowBattery => ('Paused — Low Battery', OrbitStatusTone.paused),
+                _ => ('Paused — On Battery', OrbitStatusTone.paused),
+              };
 
     final focusAssistLabel = switch (faAsync.value) {
       FocusAssistState(status: NativeCapabilityStatus.available, mode: final m) =>
@@ -124,30 +204,49 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
         backgroundColor: OrbitTokens.bgCanvas,
         body: Stack(
           children: [
-            Positioned.fill(
-              child: OrbitBackdrop(
-                animate: widget.animateBackdrop,
-                onBattery: onBattery,
-                reducedMotion: reducedMotion,
-                intensity: highContrast ? 0.0 : 0.9,
+            // Background layer: live static image OR honest obsidian/Floating Paths fallback.
+            if (wp.hasImageWallpaper && !highContrast)
+              Positioned.fill(
+                child: Image.file(
+                  File(wp.selectedPath!),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => OrbitBackdrop(
+                    animate: widget.animateBackdrop,
+                    onBattery: onBattery,
+                    reducedMotion: reducedMotion,
+                    intensity: 0.9,
+                  ),
+                ),
+              )
+            else
+              Positioned.fill(
+                child: OrbitBackdrop(
+                  animate: widget.animateBackdrop,
+                  onBattery: onBattery,
+                  reducedMotion: reducedMotion,
+                  intensity: highContrast ? 0.0 : 0.9,
+                ),
               ),
-            ),
+
             if (!highContrast)
               Positioned.fill(
                 child: IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: OrbitTokens.bgCanvas.withValues(alpha: 0.30),
+                      color: OrbitTokens.bgCanvas.withValues(
+                        alpha: wp.hasImageWallpaper ? 0.45 : 0.30,
+                      ),
                     ),
                   ),
                 ),
               ),
+
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(OrbitTokens.spaceLg),
                 child: Column(
                   children: [
-                    // Minimal top frosted header (Exit button always pinned visible on right)
+                    // Top frosted header bar
                     OrbitGlassSurface(
                       borderRadius: OrbitTokens.radiusPill,
                       onBattery: onBattery,
@@ -185,7 +284,6 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
                                     label: focusAssistLabel,
                                   ),
                                   const SizedBox(width: 12),
-                                  // Virtual desktop switcher (honest unavailable feedback)
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
@@ -238,18 +336,57 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
                                     constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                                     padding: EdgeInsets.zero,
                                     onPressed: () async {
-                                      final mic = await ref
+                                      final micState = await ref
                                           .read(nativeBridgeProvider)
                                           .checkMicrophoneAvailability();
-                                      _showFeedback(
-                                        mic == MicCaptureState.idle
-                                            ? 'Voice ready — confirmation required before dispatch'
-                                            : 'Voice unavailable ($mic)',
+                                      if (!context.mounted) return;
+                                      final uiState = switch (micState) {
+                                        MicCaptureState.permissionDenied =>
+                                          VoiceControlUiState.permissionDenied,
+                                        MicCaptureState.unavailable =>
+                                          VoiceControlUiState.micUnavailable,
+                                        MicCaptureState.error => VoiceControlUiState.error,
+                                        _ => VoiceControlUiState.idle,
+                                      };
+                                      await showDialog<void>(
+                                        context: context,
+                                        builder: (dialogCtx) => Dialog(
+                                          backgroundColor: Colors.transparent,
+                                          insetPadding: const EdgeInsets.all(24),
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(maxWidth: 480),
+                                            child: VoiceControlSheet(
+                                              initialState: uiState,
+                                              onDiscard: () => Navigator.of(dialogCtx).pop(),
+                                              onConfirmSend: (prompt, destination) async {
+                                                await Clipboard.setData(
+                                                  ClipboardData(text: prompt),
+                                                );
+                                                if (dialogCtx.mounted) {
+                                                  Navigator.of(dialogCtx).pop();
+                                                }
+                                                _showFeedback(
+                                                  'Prompt copied for ${destination.label}',
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                        ),
                                       );
                                     },
                                   ),
                                 ],
                               ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          OutlinedButton.icon(
+                            key: const ValueKey('fullscreen-wallpaper-button'),
+                            onPressed: _openWallpaperPicker,
+                            icon: const Icon(Icons.wallpaper_outlined, size: 15),
+                            label: const Text(
+                              'Wallpaper',
+                              style: TextStyle(fontSize: 12),
                             ),
                           ),
                           const SizedBox(width: 6),
@@ -276,206 +413,183 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
                       ),
                     ),
 
-                    if (_feedback != null)
+                    // Honest video decoder disclosure banner when a video file is selected
+                    if (wp.hasVideoWallpaper)
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
+                        child: _StatusPill(
+                          tone: OrbitStatusTone.paused,
+                          label: WallpaperController.videoPlaybackUnavailableNotice,
+                        ),
+                      ),
+
+                    if (_feedback != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
                         child: _StatusPill(
                           tone: OrbitStatusTone.paused,
                           label: _feedback!,
                         ),
                       ),
 
-                    // Center hero JetBrains Mono tabular Focus Timer with clean spacing
+                    const SizedBox(height: OrbitTokens.spaceMd),
+
+                    // Full responsive widget workspace grid
                     Expanded(
-                      child: Center(
-                        child: SizedBox(
-                          width: 280,
-                          height: 280,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              CustomPaint(
-                                size: const Size(260, 260),
-                                painter: _TimerRingPainter(
-                                  progress: progress,
-                                  trackColor: OrbitTokens.borderHairline,
-                                  activeColor: highContrast
-                                      ? Colors.white
-                                      : OrbitTokens.accentPrimary,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = constraints.maxWidth;
+                          final cols = width >= 1180
+                              ? 3
+                              : width >= 760
+                                  ? 2
+                                  : 1;
+                          const gap = 12.0;
+                          final cardWidth = (width - (gap * (cols - 1))) / cols;
+
+                          final cards = <Widget>[
+                            _WorkspaceCard(
+                              title: 'FOCUS TIMER',
+                              icon: Icons.timer_outlined,
+                              height: 290,
+                              onBattery: onBattery,
+                              lowBattery: lowBattery,
+                              highContrast: highContrast,
+                              child: _buildFocusTimer(),
+                            ),
+                            _WorkspaceCard(
+                              title: 'SYSTEM · CPU / RAM / GPU',
+                              icon: Icons.speed_outlined,
+                              height: 290,
+                              onBattery: onBattery,
+                              lowBattery: lowBattery,
+                              highContrast: highContrast,
+                              child: const SingleChildScrollView(
+                                child: SystemMediaWidget(),
+                              ),
+                            ),
+                            _WorkspaceCard(
+                              title: 'SPOTIFY / SMTC',
+                              icon: Icons.music_note_outlined,
+                              height: 290,
+                              onBattery: onBattery,
+                              lowBattery: lowBattery,
+                              highContrast: highContrast,
+                              child: const SingleChildScrollView(
+                                child: SpotifyWidget(),
+                              ),
+                            ),
+                            _WorkspaceCard(
+                              title: 'TASKS',
+                              icon: Icons.checklist_outlined,
+                              height: 270,
+                              onBattery: onBattery,
+                              lowBattery: lowBattery,
+                              highContrast: highContrast,
+                              child: const TasksWidget(),
+                            ),
+                            _WorkspaceCard(
+                              title: 'NOTES',
+                              icon: Icons.note_alt_outlined,
+                              height: 270,
+                              onBattery: onBattery,
+                              lowBattery: lowBattery,
+                              highContrast: highContrast,
+                              child: const NotesWidget(),
+                            ),
+                            _WorkspaceCard(
+                              title: 'LOCALHOST PORTS',
+                              icon: Icons.lan_outlined,
+                              height: 270,
+                              onBattery: onBattery,
+                              lowBattery: lowBattery,
+                              highContrast: highContrast,
+                              trailing: IconButton(
+                                tooltip: 'Refresh localhost ports',
+                                icon: const Icon(Icons.refresh, size: 15),
+                                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                                padding: EdgeInsets.zero,
+                                onPressed: _refreshPorts,
+                              ),
+                              child: SingleChildScrollView(
+                                child: LocalhostPortMonitorWidget(
+                                  entries: _ports,
+                                  onCopyUrl: (url) =>
+                                      Clipboard.setData(ClipboardData(text: url)),
                                 ),
                               ),
-                              Padding(
-                                padding: const EdgeInsets.all(28),
+                            ),
+                            _WorkspaceCard(
+                              title: 'LOCAL GIT STATUS',
+                              icon: Icons.source_outlined,
+                              height: 250,
+                              onBattery: onBattery,
+                              lowBattery: lowBattery,
+                              highContrast: highContrast,
+                              trailing: TextButton(
+                                onPressed: _detectEditorRepos,
+                                child: const Text('Detect', style: TextStyle(fontSize: 11)),
+                              ),
+                              child: SingleChildScrollView(
+                                child: GitRepoStatusWidget(optedInRepos: _gitRepos),
+                              ),
+                            ),
+                            _WorkspaceCard(
+                              title: 'AGENTIC MODE & SNAP PRESETS',
+                              icon: Icons.hub_outlined,
+                              height: 250,
+                              onBattery: onBattery,
+                              lowBattery: lowBattery,
+                              highContrast: highContrast,
+                              child: SingleChildScrollView(
                                 child: Column(
-                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text(
-                                      'FOCUS SESSION',
-                                      style: OrbitTokens.typeMicro,
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      '$mins:$secs',
-                                      style: OrbitTokens.tabularStyle(
-                                        fontSize: 44,
-                                        fontWeight: FontWeight.w500,
-                                        letterSpacing: -1.0,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
+                                    _buildAgenticSummary(idesAsync.value),
+                                    const SizedBox(height: 12),
+                                    const Text('WINDOW SNAP PRESETS', style: OrbitTokens.typeMicro),
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
                                       children: [
-                                        FilledButton.tonal(
-                                          onPressed: _toggleTimer,
-                                          child: Text(_running ? 'Pause' : 'Start'),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        TextButton(
-                                          onPressed: _resetTimer,
-                                          child: const Text('Reset'),
-                                        ),
+                                        for (final preset in snapPresets.take(4))
+                                          ActionChip(
+                                            label: Text(
+                                              preset.name,
+                                              style: const TextStyle(fontSize: 11),
+                                            ),
+                                            visualDensity: VisualDensity.compact,
+                                            onPressed: () async {
+                                              final res = await ref
+                                                  .read(nativeBridgeProvider)
+                                                  .applyWindowSnapPreset(preset);
+                                              _showFeedback(
+                                                res.status == NativeCapabilityStatus.available
+                                                    ? 'Applied ${preset.name}'
+                                                    : 'Snap unavailable (${res.status.name})',
+                                              );
+                                            },
+                                          ),
                                       ],
                                     ),
                                   ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
+                            ),
+                          ];
 
-                    // Bottom frosted glass dock
-                    SizedBox(
-                      height: 168,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children: [
-                          _DockCard(
-                            title: 'AGENTIC MODE',
-                            onBattery: onBattery,
-                            lowBattery: lowBattery,
-                            highContrast: highContrast,
-                            child: _buildAgenticSummary(idesAsync.value),
-                          ),
-                          const SizedBox(width: 12),
-                          _DockCard(
-                            title: 'DEV SNAPSHOT · LOCAL-ONLY',
-                            onBattery: onBattery,
-                            lowBattery: lowBattery,
-                            highContrast: highContrast,
-                            child: const Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
+                          return SingleChildScrollView(
+                            child: Wrap(
+                              spacing: gap,
+                              runSpacing: gap,
                               children: [
-                                _StatusPill(
-                                  tone: OrbitStatusTone.idle,
-                                  label: 'Git: Opt-in folder not selected',
-                                ),
-                                SizedBox(height: 6),
-                                Text(
-                                  'Loopback ports & clipboard transforms stay local-only.',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: OrbitTokens.textSecondary,
-                                  ),
-                                ),
+                                for (final card in cards)
+                                  SizedBox(width: cardWidth, child: card),
                               ],
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          _DockCard(
-                            title: 'AMBIENT & MEDIA',
-                            onBattery: onBattery,
-                            lowBattery: lowBattery,
-                            highContrast: highContrast,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Row(
-                                  children: [
-                                    IconButton(
-                                      tooltip: 'Previous',
-                                      icon: const Icon(Icons.skip_previous, size: 18),
-                                      onPressed: () => ref
-                                          .read(nativeBridgeProvider)
-                                          .sendMediaAction(MediaControlAction.previous),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Play / Pause',
-                                      icon: const Icon(Icons.play_arrow, size: 20),
-                                      onPressed: () => ref
-                                          .read(nativeBridgeProvider)
-                                          .sendMediaAction(MediaControlAction.playPause),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Next',
-                                      icon: const Icon(Icons.skip_next, size: 18),
-                                      onPressed: () => ref
-                                          .read(nativeBridgeProvider)
-                                          .sendMediaAction(MediaControlAction.next),
-                                    ),
-                                  ],
-                                ),
-                                const Text(
-                                  'Ambient mixer ready (local assets only)',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: OrbitTokens.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          _DockCard(
-                            title: 'TASKS & SNAP PRESETS',
-                            onBattery: onBattery,
-                            lowBattery: lowBattery,
-                            highContrast: highContrast,
-                            child: SingleChildScrollView(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    tasks.isEmpty
-                                        ? 'No pending tasks'
-                                        : '${tasks.where((t) => t['status'] != 'done').length} task(s) remaining',
-                                    style: OrbitTokens.typeCompact,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
-                                    children: [
-                                      for (final preset in snapPresets.take(3))
-                                        ActionChip(
-                                          label: Text(
-                                            preset.name,
-                                            style: const TextStyle(fontSize: 10),
-                                          ),
-                                          visualDensity: VisualDensity.compact,
-                                          onPressed: () async {
-                                            final res = await ref
-                                                .read(nativeBridgeProvider)
-                                                .applyWindowSnapPreset(preset);
-                                            _showFeedback(
-                                              res.status == NativeCapabilityStatus.available
-                                                  ? 'Applied ${preset.name}'
-                                                  : 'Snap unavailable (${res.status.name})',
-                                            );
-                                          },
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -488,49 +602,135 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
     );
   }
 
+  Widget _buildFocusTimer() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 170,
+            height: 170,
+            child: ValueListenableBuilder<int>(
+              valueListenable: _remainingSeconds,
+              builder: (context, remainingSeconds, _) {
+                final mins = (remainingSeconds ~/ 60).toString().padLeft(2, '0');
+                final secs = (remainingSeconds % 60).toString().padLeft(2, '0');
+                final progress = remainingSeconds / _initialSeconds;
+                return Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    CustomPaint(
+                      size: const Size(164, 164),
+                      painter: _TimerRingPainter(
+                        progress: progress,
+                        trackColor: OrbitTokens.borderHairline,
+                        activeColor: OrbitTokens.accentPrimary,
+                      ),
+                    ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('FOCUS', style: OrbitTokens.typeMicro),
+                        const SizedBox(height: 2),
+                        Text(
+                          '$mins:$secs',
+                          style: OrbitTokens.tabularStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: -0.8,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            alignment: WrapAlignment.center,
+            children: [
+              FilledButton.icon(
+                onPressed: _toggleTimer,
+                icon: Icon(_running ? Icons.pause : Icons.play_arrow, size: 15),
+                label: Text(_running ? 'Pause' : 'Start'),
+              ),
+              OutlinedButton(
+                onPressed: () {
+                  _remainingSeconds.value += 5 * 60;
+                },
+                child: const Text('+5m'),
+              ),
+              OutlinedButton(
+                onPressed: _resetTimer,
+                child: const Text('Reset'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildAgenticSummary(List<DetectedIdeStatus>? ides) {
     if (ides == null || ides.isEmpty) {
       return const Wrap(
         spacing: 6,
         runSpacing: 6,
         children: [
-          _StatusPill(tone: OrbitStatusTone.unknown, label: 'Antigravity · Unknown'),
-          _StatusPill(tone: OrbitStatusTone.unknown, label: 'Claude Code · Unknown'),
-          _StatusPill(tone: OrbitStatusTone.unknown, label: '/swarm · Unknown'),
+          _StatusPill(tone: OrbitStatusTone.unknown, label: 'Antigravity IDE · Unknown'),
+          _StatusPill(tone: OrbitStatusTone.unknown, label: 'Claude · Unknown'),
+          _StatusPill(tone: OrbitStatusTone.unknown, label: 'ChatGPT · Unknown'),
         ],
       );
     }
 
+    final now = DateTime.now();
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
-        for (final ide in ides) ...[
-          _StatusPill(
-            tone: _toneForAgenticState(ide.state),
-            label: '${ide.source} · ${_labelForAgenticState(ide.state)}',
-          ),
-          if (ide.swarmState != null)
-            _StatusPill(
-              tone: _toneForAgenticState(ide.swarmState!),
-              label: '/swarm · ${_labelForAgenticState(ide.swarmState!)}',
-            ),
-        ],
+        for (final ide in ides)
+          () {
+            final freshState = DetectedIdeStatus.resolveFreshState(
+              ide.state,
+              ide.updatedAt,
+              now: now,
+            );
+            return _StatusPill(
+              tone: _toneForAgenticState(freshState),
+              label: '${switch (ide.source) {
+                'antigravity' => 'Antigravity IDE',
+                'claude_desktop' => 'Claude',
+                'chatgpt_desktop' => 'ChatGPT',
+                _ => ide.source,
+              }} · ${_labelForAgenticState(freshState)}',
+            );
+          }(),
       ],
     );
   }
 }
 
-class _DockCard extends StatelessWidget {
+class _WorkspaceCard extends StatelessWidget {
   final String title;
+  final IconData icon;
+  final double height;
   final Widget child;
+  final Widget? trailing;
   final bool onBattery;
   final bool lowBattery;
   final bool highContrast;
 
-  const _DockCard({
+  const _WorkspaceCard({
     required this.title,
+    required this.icon,
+    required this.height,
     required this.child,
+    this.trailing,
     required this.onBattery,
     required this.lowBattery,
     required this.highContrast,
@@ -538,22 +738,82 @@ class _DockCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sysHighContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
+    final useHighContrast = highContrast || sysHighContrast;
+    final radius = BorderRadius.circular(OrbitTokens.radiusMd);
+
+    final Color fillColor = useHighContrast
+        ? Colors.black
+        : lowBattery
+            ? OrbitTokens.bgElevated
+            : onBattery
+                ? OrbitTokens.bgElevated.withValues(alpha: 0.94)
+                : OrbitTokens.bgSurfaceTint;
+
+    final Color borderColor =
+        useHighContrast ? Colors.white : OrbitTokens.borderHairline;
+    final double borderWidth = useHighContrast ? 2.0 : 1.0;
+
     return SizedBox(
-      width: 280,
+      height: height,
       child: RepaintBoundary(
-        child: OrbitGlassSurface(
-          borderRadius: OrbitTokens.radiusMd,
-          onBattery: onBattery,
-          lowBattery: lowBattery,
-          highContrast: highContrast,
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: OrbitTokens.typeMicro),
-              const SizedBox(height: 8),
-              Expanded(child: child),
-            ],
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Container(
+            decoration: BoxDecoration(
+              color: fillColor,
+              borderRadius: radius,
+              border: Border.all(color: borderColor, width: borderWidth),
+            ),
+            child: Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(icon, size: 14, color: OrbitTokens.accentPrimary),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: OrbitTokens.typeMicro,
+                            ),
+                          ),
+                          ?trailing,
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Expanded(child: child),
+                    ],
+                  ),
+                ),
+                if (!useHighContrast && !lowBattery && !onBattery)
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: 1,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Colors.transparent,
+                              OrbitTokens.sheenTop,
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

@@ -5,6 +5,9 @@ class MockWindowsNativeBridge implements WindowsNativeBridge {
   OverlayMode currentMode = OverlayMode.indicator;
   Rect? windowBounds = const Rect.fromLTWH(770, 4, 380, 52);
   Rect primaryMonitorBounds = const Rect.fromLTWH(0, 0, 1920, 1080);
+  Rect primaryMonitorWorkArea = const Rect.fromLTWH(0, 0, 1920, 1032);
+  bool isAlwaysOnTop = true;
+  bool isVisibleInTaskbar = false;
   final List<OverlayMode> modeHistory = [];
   bool fullscreenActive = false;
   int? foregroundPid;
@@ -67,7 +70,15 @@ class MockWindowsNativeBridge implements WindowsNativeBridge {
     currentMode = mode;
     modeHistory.add(mode);
     if (mode == OverlayMode.hidden) return;
-    windowBounds = OrbitOverlayWindowSizes.rectForMode(mode, primaryMonitorBounds);
+    if (mode == OverlayMode.fullscreen) {
+      isAlwaysOnTop = false;
+      isVisibleInTaskbar = true;
+      windowBounds = OrbitOverlayWindowSizes.rectForMode(mode, primaryMonitorWorkArea);
+    } else {
+      isAlwaysOnTop = true;
+      isVisibleInTaskbar = false;
+      windowBounds = OrbitOverlayWindowSizes.rectForMode(mode, primaryMonitorBounds);
+    }
   }
 
   @override
@@ -104,6 +115,9 @@ class MockWindowsNativeBridge implements WindowsNativeBridge {
 
   @override
   Future<Rect> getPrimaryMonitorBounds() async => primaryMonitorBounds;
+
+  @override
+  Future<Rect> getPrimaryMonitorWorkArea() async => primaryMonitorWorkArea;
 
   @override
   Future<bool> isStartupEnabled() async => startupEnabled;

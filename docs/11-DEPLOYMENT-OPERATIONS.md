@@ -44,15 +44,39 @@ Installer technology and auto-update mechanism are open decisions. Evaluate inst
 - Remind users or provide an explicit option regarding any optional IDE integration hooks added outside Orbit's own directory.
 - Never delete user data (including user media files) during ordinary uninstall without clear consent.
 
-## 6. CI pipeline
-Suggested stages:
-1. Formatting and lint/static analysis.
-2. Unit tests.
-3. Backend tests.
-4. Migration validation (including RLS checks for all user-owned tables and preset tables).
-5. Flutter Windows build (including bundled audio asset license/size check).
-6. Integration tests in staging.
-7. Artifact scan (ensure no secrets, bundled API keys or unexpected media binaries) and release approval.
+## 6. CI/CD pipeline (GitHub Actions)
+Orbit uses four GitHub Actions workflows and Dependabot under `.github/`. All CI workflows use least-privilege `permissions: contents: read` and cancel superseded runs via `concurrency`. Flutter builds target **Windows only**.
+
+| File | Triggers | Runner | Key Steps & Outputs |
+|---|---|---|---|
+| [ci-backend.yml](../.github/workflows/ci-backend.yml) | Push/PR to `main` touching `apps/backend/**` or itself; `workflow_dispatch` | `ubuntu-latest` (Node 22) | `npm ci`, `npm run typecheck`, `npm run build`, `npm test` in `apps/backend` |
+| [ci-windows.yml](../.github/workflows/ci-windows.yml) | Push/PR to `main` touching `apps/windows/**`, `installer/**`, or itself; `workflow_dispatch` | `windows-latest` (Flutter `stable`) | `flutter pub get`, `flutter analyze`, `flutter test`, `flutter build windows --release`; uploads `orbit-windows-release` artifact on push to `main` or `workflow_dispatch` (14-day retention) |
+| [ci-supabase.yml](../.github/workflows/ci-supabase.yml) | Push/PR touching `supabase/**` or itself; `workflow_dispatch` | `ubuntu-latest` | Checks sequential `NNNN_*.sql` migration filenames, verifies every `CREATE TABLE` has `ENABLE ROW LEVEL SECURITY`, and scans `supabase/` for accidental secret patterns (reports file/line/rule only) |
+| [cd-release.yml](../.github/workflows/cd-release.yml) | Push tags `v*.*.*`; `workflow_dispatch` | `windows-latest` + `ubuntu-latest` | Builds Windows release bundle, creates `dist/Orbit-<version>-windows-x64.zip`, compiles [orbit.iss](../installer/orbit.iss) via Inno Setup (`dist/*.exe`), uploads `orbit-release-<version>` (30-day retention), creates a GitHub Release on tag pushes, and runs optional `deploy-backend-render` job |
+| [dependabot.yml](../.github/dependabot.yml) | Weekly schedule | — | Checks updates for `github-actions` (`/`), `npm` (`/apps/backend`), and `pub` (`/apps/windows`) |
+
+### GitHub repository secrets
+| Secret | Required? | Purpose |
+|---|---|---|
+| `RENDER_DEPLOY_HOOK_URL` | **Optional** | Used by `deploy-backend-render` in [cd-release.yml](../.github/workflows/cd-release.yml) to trigger a Render deploy via `POST`. Passed via step `env:` and never logged; if unset, the job skips cleanly. |
+| `GITHUB_TOKEN` | Automatic | Provided by GitHub Actions (`contents: read` for CI, `contents: write` in `cd-release.yml` for creating GitHub Releases). |
+
+> **Security boundary:** Never store a Gemini API key in GitHub Secrets, backend CI, or Render. Orbit uses a BYO Gemini key entered on the desktop client and stored only in Windows secure credential storage.
+
+### Windows release flow
+To publish a new Windows release:
+```bash
+git tag vX.Y.Z && git push origin vX.Y.Z
+```
+1. [cd-release.yml](../.github/workflows/cd-release.yml) resolves the version from the `vX.Y.Z` tag (manual `workflow_dispatch` falls back to `MyAppVersion` in [orbit.iss](../installer/orbit.iss)).
+2. Builds `apps/windows/build/windows/x64/runner/Release`, packages `dist/Orbit-<version>-windows-x64.zip`, and compiles the Inno Setup installer (`dist/*.exe`).
+3. Uploads both artifacts (`orbit-release-<version>`, 30-day retention) and, on tag pushes only, creates a GitHub Release with generated notes via `softprops/action-gh-release@v2`.
+4. Runs `deploy-backend-render` if `RENDER_DEPLOY_HOOK_URL` is configured.
+
+### Remaining pipeline enhancements
+- Staging integration tests against a live Supabase project.
+- Artifact/binary scanning and code signing once a signing certificate is established.
+- Bundled ambient audio asset license and bundle-size gate.
 
 ## 7. Operations
 Monitor API uptime, latency, error rate, search-provider failures, Storage quota/upload rejections (if wallpaper upload is enabled) and sync failures. Logs must be structured and redacted—never log secrets, auth tokens, private notes, clipboard contents, raw voice audio/transcripts or IDE workspace contents. Define backup/restore procedures for Supabase and test recovery. Document incident response for leaked keys or unauthorized data access.

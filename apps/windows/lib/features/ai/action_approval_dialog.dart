@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/orbit_tokens.dart';
@@ -26,107 +27,125 @@ class ActionApprovalDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tone = OrbitStatusTone.awaitingApproval;
-    return AlertDialog(
-      backgroundColor: OrbitTokens.bgCard,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OrbitTokens.radiusLg),
-        side: const BorderSide(color: OrbitTokens.borderStrong),
-      ),
-      title: Row(
-        children: [
-          Icon(tone.icon, color: tone.color, size: 20),
-          const SizedBox(width: OrbitTokens.spaceSm),
-          const Expanded(
-            child: Text('Approve Desktop Action', style: OrbitTokens.typeH2),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: tone.color.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(OrbitTokens.radiusPill),
-              border: Border.all(color: tone.color.withValues(alpha: 0.5)),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).pop(false),
+      },
+      child: AlertDialog(
+        backgroundColor: OrbitTokens.bgCard,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(OrbitTokens.radiusLg),
+          side: const BorderSide(color: OrbitTokens.borderStrong),
+        ),
+        title: Row(
+          children: [
+            Icon(tone.icon, color: tone.color, size: 20),
+            const SizedBox(width: OrbitTokens.spaceSm),
+            const Expanded(
+              child: Text('Approve Desktop Action', style: OrbitTokens.typeH2),
             ),
-            child: Text(
-              tone.label,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: tone.color,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: tone.color.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(OrbitTokens.radiusPill),
+                border: Border.all(color: tone.color.withValues(alpha: 0.5)),
+              ),
+              child: Text(
+                tone.label,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: tone.color,
+                ),
               ),
             ),
+          ],
+        ),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                action.summary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: OrbitTokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: OrbitTokens.spaceSm),
+              const Wrap(
+                spacing: OrbitTokens.spaceXs,
+                runSpacing: OrbitTokens.spaceXs,
+                children: [
+                  _SafetyBadge(
+                    icon: Icons.verified_outlined,
+                    label: 'Schema Validated',
+                  ),
+                  _SafetyBadge(
+                    icon: Icons.terminal_outlined,
+                    label: 'No Arbitrary Shell',
+                  ),
+                ],
+              ),
+              const SizedBox(height: OrbitTokens.spaceMd),
+              _DetailRow(label: 'Tool', value: action.tool.wireName, mono: true),
+              const SizedBox(height: OrbitTokens.spaceSm),
+              _DetailRow(label: 'Target', value: action.target),
+              const SizedBox(height: OrbitTokens.spaceSm),
+              _DetailRow(
+                label: 'Data Impact',
+                value: action.modifiesDataOrCaptures
+                    ? 'Modifies data or captures screen/content'
+                    : 'Read/control only (does not modify stored data)',
+              ),
+              const SizedBox(height: OrbitTokens.spaceSm),
+              _DetailRow(label: 'Source', value: action.source),
+              if (action.arguments.isNotEmpty) ...[
+                const SizedBox(height: OrbitTokens.spaceMd),
+                const Text(
+                  'Parameters',
+                  style: TextStyle(fontSize: 11, color: OrbitTokens.textSecondary),
+                ),
+                const SizedBox(height: OrbitTokens.spaceXs),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(OrbitTokens.spaceSm),
+                  decoration: BoxDecoration(
+                    color: OrbitTokens.bgElevated,
+                    borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
+                    border: Border.all(color: OrbitTokens.borderHairline),
+                  ),
+                  child: Text(
+                    action.arguments.entries
+                        .map((e) => '${e.key}: ${e.value}')
+                        .join('\n'),
+                    style: OrbitTokens.tabularStyle(fontSize: 11),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Reject'),
+          ),
+          FilledButton.icon(
+            autofocus: true,
+            onPressed: () => Navigator.of(context).pop(true),
+            icon: const Icon(Icons.check, size: 16),
+            label: const Text('Approve & Execute'),
           ),
         ],
       ),
-      content: SizedBox(
-        width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Wrap(
-              spacing: OrbitTokens.spaceXs,
-              runSpacing: OrbitTokens.spaceXs,
-              children: [
-                _SafetyBadge(
-                  icon: Icons.verified_outlined,
-                  label: 'Schema Validated',
-                ),
-                _SafetyBadge(
-                  icon: Icons.terminal_outlined,
-                  label: 'No Arbitrary Shell',
-                ),
-              ],
-            ),
-            const SizedBox(height: OrbitTokens.spaceMd),
-            _DetailRow(label: 'Tool', value: action.tool.wireName, mono: true),
-            const SizedBox(height: OrbitTokens.spaceSm),
-            _DetailRow(label: 'Target', value: action.target),
-            const SizedBox(height: OrbitTokens.spaceSm),
-            _DetailRow(
-              label: 'Data Impact',
-              value: action.modifiesDataOrCaptures
-                  ? 'Modifies data or captures screen/content'
-                  : 'Read/control only (does not modify stored data)',
-            ),
-            const SizedBox(height: OrbitTokens.spaceSm),
-            _DetailRow(label: 'Source', value: action.source),
-            if (action.arguments.isNotEmpty) ...[
-              const SizedBox(height: OrbitTokens.spaceMd),
-              const Text(
-                'Parameters',
-                style: TextStyle(fontSize: 11, color: OrbitTokens.textSecondary),
-              ),
-              const SizedBox(height: OrbitTokens.spaceXs),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(OrbitTokens.spaceSm),
-                decoration: BoxDecoration(
-                  color: OrbitTokens.bgElevated,
-                  borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
-                  border: Border.all(color: OrbitTokens.borderHairline),
-                ),
-                child: Text(
-                  action.arguments.entries
-                      .map((e) => '${e.key}: ${e.value}')
-                      .join('\n'),
-                  style: OrbitTokens.tabularStyle(fontSize: 11),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        OutlinedButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Reject'),
-        ),
-        FilledButton.icon(
-          onPressed: () => Navigator.of(context).pop(true),
-          icon: const Icon(Icons.check, size: 16),
-          label: const Text('Approve & Execute'),
-        ),
-      ],
     );
   }
 }

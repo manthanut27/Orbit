@@ -31,6 +31,7 @@ class OrbitGlassSurface extends StatelessWidget {
   final Widget child;
   final double borderRadius;
   final double blurSigma;
+  final bool useBlur;
   final Color? fillColor;
   final Color? borderColor;
   final double borderWidth;
@@ -46,6 +47,7 @@ class OrbitGlassSurface extends StatelessWidget {
     required this.child,
     this.borderRadius = OrbitTokens.radiusMd,
     this.blurSigma = OrbitTokens.blurCard,
+    this.useBlur = true,
     this.fillColor,
     this.borderColor,
     this.borderWidth = 1.0,
@@ -68,12 +70,15 @@ class OrbitGlassSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tier = resolveTier(context);
-    final effectiveSigma = tier.sigmaFor(blurSigma);
+    final effectiveSigma = useBlur ? tier.sigmaFor(blurSigma) : OrbitTokens.blurNone;
     final radius = BorderRadius.circular(borderRadius);
 
     final Color resolvedFill = switch (tier) {
-      OrbitGlassTier.acNormal => fillColor ?? OrbitTokens.bgSurfaceTint,
-      OrbitGlassTier.battery => OrbitTokens.bgElevated.withValues(alpha: 0.94),
+      OrbitGlassTier.acNormal => fillColor ??
+          (useBlur
+              ? OrbitTokens.bgSurfaceTint
+              : const Color(0xE812161E)),
+      OrbitGlassTier.battery => OrbitTokens.bgElevated.withValues(alpha: 0.96),
       OrbitGlassTier.lowBattery => OrbitTokens.bgElevated,
       OrbitGlassTier.highContrast => Colors.black,
     };
@@ -134,16 +139,8 @@ class OrbitGlassSurface extends StatelessWidget {
           : decorated,
     );
 
-    if (boxShadow == null || boxShadow!.isEmpty || tier == OrbitGlassTier.highContrast) {
-      return clipped;
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: boxShadow,
-      ),
-      child: clipped,
-    );
+    // Keep glass strictly clipped to its border radius so dark blur/shadow
+    // never bleeds outside rounded widget bounds on transparent Windows overlays.
+    return clipped;
   }
 }

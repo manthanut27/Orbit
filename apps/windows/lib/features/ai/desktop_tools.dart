@@ -18,7 +18,8 @@ enum DesktopToolName {
   switchVirtualDesktop('switch_virtual_desktop'),
   setFocusAssist('set_focus_assist'),
   setDisplaySetting('set_display_setting'),
-  controlAmbientMixer('control_ambient_mixer');
+  controlAmbientMixer('control_ambient_mixer'),
+  draftWhatsappMessage('draft_whatsapp_message');
 
   final String wireName;
   const DesktopToolName(this.wireName);
@@ -80,7 +81,11 @@ class DesktopToolValidator {
 
   static bool _isBlockedTarget(String raw) {
     final lower = raw.trim().toLowerCase();
-    if (lower.isEmpty || lower.contains('..') || lower.contains('\u0000')) {
+    if (lower.isEmpty ||
+        lower.contains('..') ||
+        lower.contains('\u0000') ||
+        lower.contains('\r') ||
+        lower.contains('\n')) {
       return true;
     }
     for (final blocked in _blockedExecutables) {
@@ -91,6 +96,43 @@ class DesktopToolValidator {
     // Reject obvious shell metacharacters / command chaining in executable targets.
     if (RegExp(r'[;&|`$<>]').hasMatch(raw)) return true;
     return false;
+  }
+
+  static final RegExp _controlChars = RegExp(r'[\x00-\x1F\x7F]');
+  static final RegExp _digits7To15 = RegExp(r'^\d{7,15}$');
+
+  /// Sanitizes a phone number by stripping spaces, dashes, parentheses, and '+'.
+  /// Throws [ArgumentError] if the result is not 7..15 ASCII digits.
+  static String sanitizeWhatsappPhone(String raw) {
+    final cleaned = raw.replaceAll(RegExp(r'[\s\-+()]'), '');
+    if (!_digits7To15.hasMatch(cleaned)) {
+      throw ArgumentError('Phone number must contain 7 to 15 digits.');
+    }
+    return cleaned;
+  }
+
+  /// Builds an official documented `whatsapp://send?...` URI with
+  /// URL-encoded query parameters. Never auto-sends.
+  static String buildWhatsappSendUri({
+    required String message,
+    String? phone,
+  }) {
+    final encodedText = Uri.encodeQueryComponent(message);
+    if (phone != null && phone.isNotEmpty) {
+      final encodedPhone = Uri.encodeQueryComponent(phone);
+      return 'whatsapp://send?phone=$encodedPhone&text=$encodedText';
+    }
+    return 'whatsapp://send?text=$encodedText';
+  }
+
+  static bool _isAllowedAppTarget(String raw) {
+    if (_isBlockedTarget(raw)) return false;
+    final lower = raw.trim().toLowerCase();
+    // Disallow dangerous URI schemes passed as app targets.
+    if (RegExp(r'^(javascript|vbscript|file|cmd|powershell|ms-msdt|search-ms):').hasMatch(lower)) {
+      return false;
+    }
+    return true;
   }
 
   static ProposedDesktopAction validateProposal(
@@ -105,15 +147,24 @@ class DesktopToolValidator {
 
     switch (tool) {
       case DesktopToolName.openApplication:
+        final type = (args['type'] as String?)?.trim() ?? 'app';
+        if (!const ['app', 'file', 'folder', 'url'].contains(type)) {
+          throw ArgumentError('Unsupported open_application target type "$type".');
+        }
         final target = (args['target'] as String?)?.trim() ?? '';
-        if (_isBlockedTarget(target)) {
+        if (type == 'url') {
+          final uri = Uri.tryParse(target);
+          if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+            throw ArgumentError('Only http/https URLs are permitted.');
+          }
+        } else if (!_isAllowedAppTarget(target)) {
           throw ArgumentError('Invalid or disallowed application target.');
         }
         return ProposedDesktopAction(
           tool: tool,
           summary: 'Open application or shortcut',
           target: target,
-          arguments: {'target': target, 'type': args['type'] ?? 'app'},
+          arguments: {'target': target, 'type': type},
           modifiesDataOrCaptures: false,
           requiresExplicitApproval: true,
           source: source,
@@ -387,6 +438,43 @@ class DesktopToolValidator {
           requiresExplicitApproval: true,
           source: source,
         );
+
+      case DesktopToolName.draftWhatsappMessage:
+        final rawMessage = args['message'];
+        if (rawMessage is! String) {
+          throw ArgumentError('WhatsApp message text is required.');
+        }
+        if (_controlChars.hasMatch(rawMessage)) {
+          throw ArgumentError('WhatsApp message cannot contain control characters.');
+        }
+        final message = rawMessage.trim();
+        if (message.isEmpty || message.length > 1000) {
+          throw ArgumentError('WhatsApp message must be between 1 and 1000 characters.');
+        }
+        String? sanitizedPhone;
+        if (args.containsKey('phone') && args['phone'] != null) {
+          final rawPhone = args['phone'];
+          if (rawPhone is! String) {
+            throw ArgumentError('Phone number must be a string.');
+          }
+          if (rawPhone.trim().isNotEmpty) {
+            sanitizedPhone = sanitizeWhatsappPhone(rawPhone);
+          }
+        }
+        return ProposedDesktopAction(
+          tool: tool,
+          summary: 'Open WhatsApp with pre-filled message (press Send manually)',
+          target: sanitizedPhone != null
+              ? 'WhatsApp ($sanitizedPhone)'
+              : 'WhatsApp draft',
+          arguments: {
+            'message': message,
+            'phone': ?sanitizedPhone,
+          },
+          modifiesDataOrCaptures: false,
+          requiresExplicitApproval: true,
+          source: source,
+        );
     }
   }
 }
@@ -629,6 +717,24 @@ class DesktopActionExecutor {
           executed: true,
           approved: true,
           message: 'Ambient mixer action applied: ${revalidated.target}.',
+        );
+
+      case DesktopToolName.draftWhatsappMessage:
+        final uri = DesktopToolValidator.buildWhatsappSendUri(
+          message: revalidated.arguments['message'] as String,
+          phone: revalidated.arguments['phone'] as String?,
+        );
+        final ok = await _native.launchTarget(
+          type: 'whatsapp_uri',
+          target: uri,
+        );
+        return DesktopActionResult(
+          executed: ok,
+          approved: true,
+          message: ok
+              ? 'Opened WhatsApp with pre-filled message. Review and press Send.'
+              : 'Could not open WhatsApp. Ensure WhatsApp Desktop is installed.',
+          data: uri,
         );
     }
   }

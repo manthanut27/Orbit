@@ -536,4 +536,125 @@ describe('Orbit Backend Integration Tests', () => {
     });
     expect(audioRes.statusCode).toBe(201);
   });
+
+  it('syncs Phase 2 tables via /v1/sync/push & pull and serves owner-scoped wallpaper download URLs', async () => {
+    const authA = { authorization: 'Bearer token-user-a' };
+    const authB = { authorization: 'Bearer token-user-b' };
+
+    // Push a voice macro, wallpaper (local_only), and ambient preset
+    const pushRes = await app.inject({
+      method: 'POST',
+      url: '/v1/sync/push',
+      headers: authA,
+      payload: {
+        mutations: [
+          {
+            mutationId: '10000000-0000-4000-8000-000000000001',
+            entityType: 'voice_macro',
+            entityId: '20000000-0000-4000-8000-000000000001',
+            operation: 'upsert',
+            payload: {
+              name: 'Focus Prompt',
+              trigger_phrase: 'start sprint',
+              action_category: 'ide_prompt_template',
+              target_ide: 'antigravity',
+              requires_confirmation: false, // must be rejected!
+            },
+          },
+          {
+            mutationId: '10000000-0000-4000-8000-000000000002',
+            entityType: 'voice_macro',
+            entityId: '20000000-0000-4000-8000-000000000002',
+            operation: 'upsert',
+            payload: {
+              name: 'Safe Macro',
+              trigger_phrase: 'review pr',
+              action_category: 'ide_prompt_template',
+              target_ide: 'antigravity',
+              user_id: '22222222-2222-4222-8222-222222222222', // must be overwritten with User A
+            },
+          },
+          {
+            mutationId: '10000000-0000-4000-8000-000000000003',
+            entityType: 'ambient_audio_preset',
+            entityId: '20000000-0000-4000-8000-000000000003',
+            operation: 'upsert',
+            payload: {
+              name: 'Night Rain',
+              mix: [{ trackId: 'rain_light', volume: 0.5, enabled: true }],
+            },
+          },
+        ],
+      },
+    });
+    expect(pushRes.statusCode).toBe(200);
+    const pushResults = pushRes.json().results;
+    expect(pushResults[0].status).toBe('rejected');
+    expect(pushResults[1].status).toBe('applied');
+    expect(pushResults[1].record.user_id).toBe('11111111-1111-4111-8111-111111111111');
+    expect(pushResults[1].record.requires_confirmation).toBe(true);
+    expect(pushResults[2].status).toBe('applied');
+
+    // Pull returns all Phase 2 table arrays
+    const pullRes = await app.inject({
+      method: 'GET',
+      url: '/v1/sync/pull?since=1970-01-01T00:00:00.000Z',
+      headers: authA,
+    });
+    expect(pullRes.statusCode).toBe(200);
+    const changes = pullRes.json().changes;
+    expect(changes.voice_macros).toHaveLength(1);
+    expect(changes.ambient_audio_presets).toHaveLength(1);
+    expect(changes.wallpapers).toEqual([]);
+    expect(changes.agentic_workflows).toEqual([]);
+    expect(changes.ide_integration_preferences).toEqual([]);
+    expect(changes.window_snap_presets).toEqual([]);
+    expect(changes.quick_launch_profiles).toEqual([]);
+    expect(changes.hotkey_profiles).toEqual([]);
+
+    // Wallpaper download-url: 404 when no storage_path, 200 when owned + uploaded, 404 for User B
+    const localWp = await app.inject({
+      method: 'POST',
+      url: '/v1/wallpapers',
+      headers: authA,
+      payload: { name: 'Local Only', media_type: 'static_image', source_kind: 'local_only' },
+    });
+    const localWpId = localWp.json().item.id as string;
+    const noObjRes = await app.inject({
+      method: 'GET',
+      url: `/v1/wallpapers/${localWpId}/download-url`,
+      headers: authA,
+    });
+    expect(noObjRes.statusCode).toBe(404);
+
+    const cloudWp = await app.inject({
+      method: 'POST',
+      url: '/v1/wallpapers',
+      headers: authA,
+      payload: {
+        name: 'Cloud Loop',
+        media_type: 'video_loop',
+        source_kind: 'cloud_synced',
+        storage_path: '11111111-1111-4111-8111-111111111111/cloud.mp4',
+        storage_consent_at: '2026-12-24T12:00:00.000Z',
+      },
+    });
+    const cloudWpId = cloudWp.json().item.id as string;
+
+    const dlResA = await app.inject({
+      method: 'GET',
+      url: `/v1/wallpapers/${cloudWpId}/download-url`,
+      headers: authA,
+    });
+    expect(dlResA.statusCode).toBe(200);
+    expect(dlResA.json().bucket).toBe('orbit-wallpapers');
+    expect(dlResA.json().path).toBe('11111111-1111-4111-8111-111111111111/cloud.mp4');
+
+    const dlResB = await app.inject({
+      method: 'GET',
+      url: `/v1/wallpapers/${cloudWpId}/download-url`,
+      headers: authB,
+    });
+    expect(dlResB.statusCode).toBe(404);
+  });
 });

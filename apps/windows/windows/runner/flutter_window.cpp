@@ -25,6 +25,9 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  smtc_bridge_.Register(flutter_controller_->engine()->messenger());
+  hotkey_bridge_.Register(GetHandle(), flutter_controller_->engine()->messenger());
+  audio_capture_bridge_.Register(flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -40,6 +43,9 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  audio_capture_bridge_.Stop();
+  hotkey_bridge_.Stop();
+  smtc_bridge_.Stop();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -62,6 +68,11 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_HOTKEY:
+      if (hotkey_bridge_.HandleWmHotkey(wparam)) {
+        return 0;
+      }
+      break;
     case WM_FONTCHANGE:
       if (flutter_controller_) {
         flutter_controller_->engine()->ReloadSystemFonts();

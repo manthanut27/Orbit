@@ -1,156 +1,122 @@
 import 'dart:async';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../app/orbit_providers.dart';
 import '../../core/theme/orbit_tokens.dart';
-import '../../platform/windows/windows_native_bridge.dart';
 import '../ai/action_approval_dialog.dart';
 import '../ai/desktop_tools.dart';
+import '../ambient_audio/ambient_mixer_widget.dart';
 
-class SystemMediaWidget extends ConsumerStatefulWidget {
+class SystemMediaWidget extends ConsumerWidget {
   const SystemMediaWidget({super.key});
 
-  @override
-  ConsumerState<SystemMediaWidget> createState() => _SystemMediaWidgetState();
-}
-
-class _SystemMediaWidgetState extends ConsumerState<SystemMediaWidget> {
-  SystemMetricsSnapshot? _metrics;
-  FocusAssistState? _focusAssist;
-  DisplayControlState? _displayControls;
-  String? _lastScreenshotPath;
-  Timer? _pollTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    _refreshMetrics();
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _refreshMetrics());
+  Color _loadColor(double? fraction, Color fallback) {
+    if (fraction == null) return OrbitTokens.textMuted;
+    if (fraction >= 0.85) return OrbitTokens.statusError;
+    if (fraction >= 0.65) return OrbitTokens.statusPaused;
+    return fallback;
   }
 
-  @override
-  void dispose() {
-    _pollTimer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _refreshMetrics() async {
-    final bridge = ref.read(nativeBridgeProvider);
-    final snap = await bridge.readSystemMetrics();
-    final fa = await bridge.getFocusAssist();
-    final disp = await bridge.getDisplayControls();
-    if (mounted) {
-      setState(() {
-        _metrics = snap;
-        _focusAssist = fa;
-        _displayControls = disp;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bridge = ref.read(nativeBridgeProvider);
-    final m = _metrics;
-    final fa = _focusAssist;
-    final disp = _displayControls;
-
-    final faLabel = (fa != null && fa.status == NativeCapabilityStatus.available)
-        ? 'Focus Assist: ${fa.mode.name}'
-        : 'Focus Assist: Unavailable';
-
-    final brightnessLabel = (disp != null && disp.brightnessAvailable && disp.brightnessPercent != null)
-        ? 'Brightness: ${disp.brightnessPercent}%'
-        : 'Brightness: Not supported on this display';
-
-    final nightLightLabel = (disp != null && disp.nightLightAvailable && disp.nightLightEnabled != null)
-        ? 'Night Light: ${disp.nightLightEnabled! ? 'On' : 'Off'}'
-        : 'Night Light: Unavailable';
-
-    return SingleChildScrollView(
+  Widget _metricTile({
+    required IconData icon,
+    required String label,
+    required String valueText,
+    double? fraction,
+    Color barColor = OrbitTokens.accentPrimary,
+    bool muted = false,
+  }) {
+    final activeColor = muted ? OrbitTokens.textMuted : _loadColor(fraction, barColor);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: OrbitTokens.bgScrim,
+        borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
+        border: Border.all(color: OrbitTokens.borderHairline),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            'CPU: ${m?.cpuPercent != null ? '${m!.cpuPercent!.toStringAsFixed(1)}%' : 'Sampling...'}',
-            style: OrbitTokens.tabularStyle(fontSize: 13),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'RAM: ${m?.ramUsedGb != null ? '${m!.ramUsedGb!.toStringAsFixed(1)} / ${m.ramTotalGb!.toStringAsFixed(1)} GB (${m.ramPercent?.toStringAsFixed(0)}%)' : 'Unavailable'}',
-            style: OrbitTokens.tabularStyle(fontSize: 13),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'GPU / Temp: ${m?.gpuAvailable == true ? '${m!.gpuPercent}%' : 'Unavailable on this driver'}',
-            style: OrbitTokens.tabularStyle(fontSize: 12, color: OrbitTokens.textSecondary),
-          ),
-          const Divider(height: 14, color: OrbitTokens.borderSubtle),
-          Text(
-            faLabel,
-            style: const TextStyle(fontSize: 11, color: OrbitTokens.textSecondary),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            brightnessLabel,
-            style: const TextStyle(fontSize: 11, color: OrbitTokens.textSecondary),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            nightLightLabel,
-            style: const TextStyle(fontSize: 11, color: OrbitTokens.textSecondary),
-          ),
-          const Divider(height: 14, color: OrbitTokens.borderSubtle),
-          const Text('Media Controls', style: TextStyle(fontSize: 12, color: OrbitTokens.textSecondary)),
-          const SizedBox(height: 4),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              IconButton(
-                tooltip: 'Previous',
-                icon: const Icon(Icons.skip_previous),
-                onPressed: () => bridge.sendMediaAction(MediaControlAction.previous),
+              Icon(icon, size: 13, color: activeColor),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: OrbitTokens.textSecondary,
+                ),
               ),
-              IconButton.filled(
-                tooltip: 'Play / Pause',
-                icon: const Icon(Icons.play_arrow),
-                onPressed: () => bridge.sendMediaAction(MediaControlAction.playPause),
-              ),
-              IconButton(
-                tooltip: 'Next',
-                icon: const Icon(Icons.skip_next),
-                onPressed: () => bridge.sendMediaAction(MediaControlAction.next),
-              ),
-              IconButton(
-                tooltip: 'Mute',
-                icon: const Icon(Icons.volume_off),
-                onPressed: () => bridge.sendMediaAction(MediaControlAction.mute),
+              const Spacer(),
+              Flexible(
+                child: Text(
+                  valueText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: OrbitTokens.tabularStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: muted ? OrbitTokens.textMuted : OrbitTokens.textPrimary,
+                  ),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.camera_alt_outlined, size: 16),
-              label: const Text('Capture Screenshot'),
-              onPressed: () async {
-                final path = await bridge.captureScreenshot();
-                if (mounted) setState(() => _lastScreenshotPath = path);
-              },
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(OrbitTokens.radiusPill),
+            child: LinearProgressIndicator(
+              value: fraction?.clamp(0.0, 1.0) ?? 0.0,
+              minHeight: 5,
+              backgroundColor: OrbitTokens.borderHairline,
+              valueColor: AlwaysStoppedAnimation<Color>(activeColor),
             ),
           ),
-          if (_lastScreenshotPath != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                'Saved locally: $_lastScreenshotPath',
-                style: const TextStyle(fontSize: 11, color: OrbitTokens.textSecondary),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final m = ref.watch(systemMetricsProvider).value;
+
+    return RepaintBoundary(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          _metricTile(
+            icon: Icons.memory_outlined,
+            label: 'CPU',
+            valueText: m?.cpuPercent != null ? '${m!.cpuPercent!.toStringAsFixed(1)}%' : 'Sampling...',
+            fraction: m?.cpuPercent != null ? m!.cpuPercent! / 100.0 : null,
+            barColor: OrbitTokens.accentPrimary,
+            muted: m?.cpuPercent == null,
+          ),
+          _metricTile(
+            icon: Icons.storage_outlined,
+            label: 'RAM',
+            valueText: m?.ramUsedGb != null
+                ? '${m!.ramUsedGb!.toStringAsFixed(1)} / ${m.ramTotalGb!.toStringAsFixed(1)} GB (${m.ramPercent?.toStringAsFixed(0)}%)'
+                : 'Unavailable',
+            fraction: m?.ramPercent != null ? m!.ramPercent! / 100.0 : null,
+            barColor: OrbitTokens.accentBright,
+            muted: m?.ramUsedGb == null,
+          ),
+          _metricTile(
+            icon: Icons.developer_board_outlined,
+            label: 'GPU',
+            valueText: (m?.gpuAvailable == true && m?.gpuPercent != null)
+                ? '${m!.gpuPercent!.toStringAsFixed(1)}%'
+                : 'Unavailable',
+            fraction: (m?.gpuAvailable == true && m?.gpuPercent != null)
+                ? m!.gpuPercent! / 100.0
+                : null,
+            barColor: OrbitTokens.statusDone,
+            muted: m?.gpuAvailable != true,
+          ),
         ],
       ),
     );
@@ -175,6 +141,27 @@ class _LauncherClipboardWidgetState extends ConsumerState<LauncherClipboardWidge
     super.dispose();
   }
 
+  InputDecoration _obsidianInput(String hint) => InputDecoration(
+        hintText: hint,
+        hintStyle: const TextStyle(fontSize: 11, color: OrbitTokens.textMuted),
+        isDense: true,
+        filled: true,
+        fillColor: OrbitTokens.bgScrim,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
+          borderSide: const BorderSide(color: OrbitTokens.borderHairline),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
+          borderSide: const BorderSide(color: OrbitTokens.borderHairline),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
+          borderSide: const BorderSide(color: OrbitTokens.accentPrimary, width: 1.2),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final shortcuts = ref.watch(shortcutsProvider);
@@ -186,6 +173,10 @@ class _LauncherClipboardWidgetState extends ConsumerState<LauncherClipboardWidge
       child: Column(
         children: [
           const TabBar(
+            labelColor: OrbitTokens.accentPrimary,
+            unselectedLabelColor: OrbitTokens.textSecondary,
+            indicatorColor: OrbitTokens.accentPrimary,
+            dividerColor: OrbitTokens.borderHairline,
             tabs: [
               Tab(text: 'Shortcuts'),
               Tab(text: 'Clipboard'),
@@ -202,18 +193,21 @@ class _LauncherClipboardWidgetState extends ConsumerState<LauncherClipboardWidge
                         Expanded(
                           child: TextField(
                             controller: _labelCtrl,
-                            decoration: const InputDecoration(hintText: 'Label', isDense: true),
+                            style: const TextStyle(fontSize: 12),
+                            decoration: _obsidianInput('Label'),
                           ),
                         ),
                         const SizedBox(width: 4),
                         Expanded(
                           child: TextField(
                             controller: _targetCtrl,
-                            decoration: const InputDecoration(hintText: 'https://...', isDense: true),
+                            style: const TextStyle(fontSize: 12),
+                            decoration: _obsidianInput('https://...'),
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.add, size: 16),
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.add, size: 16, color: OrbitTokens.accentPrimary),
                           onPressed: () {
                             if (_labelCtrl.text.trim().isEmpty || _targetCtrl.text.trim().isEmpty) return;
                             final target = _targetCtrl.text.trim();
@@ -225,6 +219,7 @@ class _LauncherClipboardWidgetState extends ConsumerState<LauncherClipboardWidge
                         ),
                       ],
                     ),
+                    const SizedBox(height: 4),
                     Expanded(
                       child: ListView.builder(
                         itemCount: shortcuts.length,
@@ -233,9 +228,14 @@ class _LauncherClipboardWidgetState extends ConsumerState<LauncherClipboardWidge
                           return ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            title: Text((s['label'] as String?) ?? ''),
-                            subtitle: Text((s['target'] as String?) ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
-                            trailing: const Icon(Icons.open_in_new, size: 15),
+                            title: Text((s['label'] as String?) ?? '', style: const TextStyle(fontSize: 12)),
+                            subtitle: Text(
+                              (s['target'] as String?) ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11, color: OrbitTokens.textMuted),
+                            ),
+                            trailing: const Icon(Icons.open_in_new, size: 14, color: OrbitTokens.accentPrimary),
                             onTap: () => bridge.launchTarget(
                               type: (s['type'] as String?) ?? 'url',
                               target: (s['target'] as String?) ?? '',
@@ -251,7 +251,10 @@ class _LauncherClipboardWidgetState extends ConsumerState<LauncherClipboardWidge
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Local only (never synced)', style: TextStyle(fontSize: 11, color: OrbitTokens.textSecondary)),
+                        const Text(
+                          'Local only (never synced)',
+                          style: TextStyle(fontSize: 10, color: OrbitTokens.textMuted),
+                        ),
                         TextButton(
                           onPressed: () => ref.read(clipboardHistoryProvider.notifier).clear(),
                           child: const Text('Clear', style: TextStyle(fontSize: 11)),
@@ -260,7 +263,12 @@ class _LauncherClipboardWidgetState extends ConsumerState<LauncherClipboardWidge
                     ),
                     Expanded(
                       child: clipboard.isEmpty
-                          ? const Center(child: Text('No clipboard items captured.', style: TextStyle(fontSize: 12, color: OrbitTokens.textSecondary)))
+                          ? const Center(
+                              child: Text(
+                                'No clipboard items captured.',
+                                style: TextStyle(fontSize: 12, color: OrbitTokens.textSecondary),
+                              ),
+                            )
                           : ListView.builder(
                               itemCount: clipboard.length,
                               itemBuilder: (_, i) {
@@ -272,7 +280,7 @@ class _LauncherClipboardWidgetState extends ConsumerState<LauncherClipboardWidge
                                     (c['content'] as String?) ?? '',
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 12),
+                                    style: OrbitTokens.typeMono,
                                   ),
                                   onTap: () => bridge.setClipboardText((c['content'] as String?) ?? ''),
                                 );
@@ -297,30 +305,53 @@ class AiCompanionWidget extends ConsumerStatefulWidget {
   ConsumerState<AiCompanionWidget> createState() => _AiCompanionWidgetState();
 }
 
+class _AiMessage {
+  final String sender;
+  final String text;
+  final _AiMessageKind kind;
+
+  const _AiMessage(this.sender, this.text, this.kind);
+}
+
+enum _AiMessageKind { user, assistant, success, error, denied }
+
 class _AiCompanionWidgetState extends ConsumerState<AiCompanionWidget> {
   final _promptCtrl = TextEditingController();
-  final List<String> _messages = [];
+  final _scrollCtrl = ScrollController();
+  final List<_AiMessage> _messages = [];
   bool _loading = false;
 
   @override
   void dispose() {
     _promptCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _appendMessage(_AiMessage msg) {
+    setState(() => _messages.add(msg));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollCtrl.hasClients) {
+        _scrollCtrl.animateTo(
+          _scrollCtrl.position.maxScrollExtent,
+          duration: OrbitTokens.motionFast,
+          curve: OrbitTokens.curveStandard,
+        );
+      }
+    });
   }
 
   Future<void> _send() async {
     final text = _promptCtrl.text.trim();
     if (text.isEmpty || _loading) return;
     _promptCtrl.clear();
-    setState(() {
-      _messages.add('You: $text');
-      _loading = true;
-    });
+    _appendMessage(_AiMessage('You', text, _AiMessageKind.user));
+    setState(() => _loading = true);
 
     try {
       final res = await ref.read(geminiServiceProvider).sendPrompt(text);
       if (res.text.isNotEmpty) {
-        setState(() => _messages.add('Orbit: ${res.text}'));
+        _appendMessage(_AiMessage('Orbit', res.text, _AiMessageKind.assistant));
       }
       if (res.proposedAction != null && mounted) {
         final approved = await ActionApprovalDialog.requestApproval(context, res.proposedAction!);
@@ -330,19 +361,67 @@ class _AiCompanionWidgetState extends ConsumerState<AiCompanionWidget> {
           onCreateTask: (title, priority) async {
             ref.read(tasksProvider.notifier).addTask(title, priority: priority);
           },
-          onUpdateTask: (args) async {},
+          onUpdateTask: (args) async {
+            final taskId = args['id'] as String?;
+            if (taskId == null || taskId.isEmpty) {
+              throw ArgumentError('update_task requires a task id.');
+            }
+            final tasks = ref.read(tasksProvider);
+            final existing = tasks.where((t) => t['id'] == taskId).firstOrNull;
+            if (existing == null) {
+              throw ArgumentError('Task not found: $taskId');
+            }
+            ref.read(tasksProvider.notifier).toggleTask(existing);
+          },
+          onAmbientMixerAction: (args) async {
+            final mixer = ref.read(ambientMixerProvider.notifier);
+            final action = (args['action'] as String?) ?? 'toggle';
+            final preset = args['preset'] as String?;
+            if (preset != null && preset.isNotEmpty) {
+              mixer.applyPreset(preset);
+            } else if (action == 'toggle' || action == 'play' || action == 'pause') {
+              mixer.toggleMaster();
+            }
+          },
         );
         final execResult = await executor.executeApproved(res.proposedAction!, userApproved: approved);
         if (mounted) {
-          setState(() => _messages.add('Action: ${execResult.message}'));
+          final kind = !approved
+              ? _AiMessageKind.denied
+              : (execResult.executed ? _AiMessageKind.success : _AiMessageKind.error);
+          _appendMessage(_AiMessage('Action', execResult.message, kind));
         }
       }
     } catch (e) {
-      if (mounted) setState(() => _messages.add('Error: $e'));
+      if (mounted) _appendMessage(_AiMessage('Error', '$e', _AiMessageKind.error));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
+
+  Color _bubbleBorder(_AiMessageKind kind) => switch (kind) {
+        _AiMessageKind.user => OrbitTokens.borderHairline,
+        _AiMessageKind.assistant => OrbitTokens.accentPrimary.withValues(alpha: 0.35),
+        _AiMessageKind.success => OrbitTokens.statusDone.withValues(alpha: 0.45),
+        _AiMessageKind.denied => OrbitTokens.statusPaused.withValues(alpha: 0.45),
+        _AiMessageKind.error => OrbitTokens.statusError.withValues(alpha: 0.45),
+      };
+
+  Color _bubbleFill(_AiMessageKind kind) => switch (kind) {
+        _AiMessageKind.user => OrbitTokens.bgElevated.withValues(alpha: 0.72),
+        _AiMessageKind.assistant => OrbitTokens.accentSubtle.withValues(alpha: 0.45),
+        _AiMessageKind.success => OrbitTokens.statusDone.withValues(alpha: 0.12),
+        _AiMessageKind.denied => OrbitTokens.statusPaused.withValues(alpha: 0.12),
+        _AiMessageKind.error => OrbitTokens.statusError.withValues(alpha: 0.12),
+      };
+
+  Color _senderColor(_AiMessageKind kind) => switch (kind) {
+        _AiMessageKind.user => OrbitTokens.textSecondary,
+        _AiMessageKind.assistant => OrbitTokens.accentBright,
+        _AiMessageKind.success => OrbitTokens.statusDone,
+        _AiMessageKind.denied => OrbitTokens.statusPaused,
+        _AiMessageKind.error => OrbitTokens.statusError,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -351,34 +430,96 @@ class _AiCompanionWidgetState extends ConsumerState<AiCompanionWidget> {
         Expanded(
           child: _messages.isEmpty
               ? const Center(
-                  child: Text(
-                    'Ask Orbit AI anything.\nDesktop actions always ask for approval.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: OrbitTokens.textSecondary),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.verified_user_outlined, size: 18, color: OrbitTokens.accentPrimary),
+                      SizedBox(height: 6),
+                      Text(
+                        'Ask Orbit AI anything.\nDesktop actions always ask for approval.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: OrbitTokens.textSecondary),
+                      ),
+                    ],
                   ),
                 )
               : ListView.builder(
+                  controller: _scrollCtrl,
                   itemCount: _messages.length,
-                  itemBuilder: (_, i) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Text(_messages[i], style: const TextStyle(fontSize: 12)),
-                  ),
+                  itemBuilder: (_, i) {
+                    final m = _messages[i];
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 5),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: _bubbleFill(m.kind),
+                        borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
+                        border: Border.all(color: _bubbleBorder(m.kind)),
+                      ),
+                      child: RichText(
+                        text: TextSpan(
+                          style: const TextStyle(fontSize: 12, color: OrbitTokens.textPrimary, height: 1.35),
+                          children: [
+                            TextSpan(
+                              text: '${m.sender}: ',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: _senderColor(m.kind),
+                              ),
+                            ),
+                            TextSpan(text: m.text),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Row(
           children: [
             Expanded(
               child: TextField(
                 controller: _promptCtrl,
-                decoration: const InputDecoration(hintText: 'Ask Gemini...', isDense: true),
+                style: const TextStyle(fontSize: 12),
+                decoration: InputDecoration(
+                  hintText: 'Ask Gemini...',
+                  hintStyle: const TextStyle(fontSize: 12, color: OrbitTokens.textMuted),
+                  isDense: true,
+                  filled: true,
+                  fillColor: OrbitTokens.bgScrim,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
+                    borderSide: const BorderSide(color: OrbitTokens.borderHairline),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
+                    borderSide: const BorderSide(color: OrbitTokens.borderHairline),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
+                    borderSide: const BorderSide(color: OrbitTokens.accentPrimary, width: 1.2),
+                  ),
+                ),
                 onSubmitted: (_) => _send(),
               ),
             ),
             const SizedBox(width: 6),
             IconButton.filled(
+              style: IconButton.styleFrom(
+                backgroundColor: OrbitTokens.accentPrimary,
+                foregroundColor: Colors.black,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
+                ),
+              ),
               icon: _loading
-                  ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
+                    )
                   : const Icon(Icons.send, size: 16),
               onPressed: _loading ? null : _send,
             ),

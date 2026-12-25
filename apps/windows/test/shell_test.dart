@@ -58,7 +58,7 @@ void main() {
             .setMode(OrbitShellMode.dashboardOverlay);
         await tester.pumpAndSettle();
         expect(container.read(overlayModeProvider), OverlayMode.dashboard);
-        expect(find.text('Orbit'), findsOneWidget);
+        expect(find.text('Orbit'), findsWidgets);
         expect(find.text('Edit Grid'), findsOneWidget);
 
         // Transition to Orbit Full-Screen Mode workspace
@@ -69,14 +69,65 @@ void main() {
         expect(container.read(overlayModeProvider), OverlayMode.fullscreen);
         expect(mockBridge.currentMode, OverlayMode.fullscreen);
         expect(find.text('Full-Screen Mode'), findsOneWidget);
-        expect(find.text('FOCUS SESSION'), findsOneWidget);
+        expect(find.text('FOCUS TIMER'), findsOneWidget);
         expect(find.text('25:00'), findsOneWidget);
         expect(find.text('Exit Full-Screen · Esc'), findsOneWidget);
 
         // Exit Full-Screen Mode back to dashboard overlay
         await tester.tap(find.text('Exit Full-Screen · Esc'));
         await tester.pumpAndSettle();
-        expect(find.text('Orbit'), findsOneWidget);
+        expect(find.text('Orbit'), findsWidgets);
+      },
+    );
+
+    test('computeExpandedStripWidth scales dynamically and clamps to monitor width', () {
+      expect(computeExpandedStripWidth(0), 480.0);
+      expect(computeExpandedStripWidth(1), 640.0);
+      expect(computeExpandedStripWidth(2), 800.0);
+      expect(computeExpandedStripWidth(3), 960.0);
+      expect(computeExpandedStripWidth(5), 960.0);
+      expect(computeExpandedStripWidth(3, maxWidth: 720.0), 720.0);
+      expect(computeExpandedStripWidth(0, maxWidth: 400.0), 400.0);
+    });
+
+    testWidgets(
+      'dashboard hides search pill & Agentic Mode Hub and renders Orbit AI as 2x2 block',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final db = OrbitLocalDb.openInMemory();
+        addTearDown(db.close);
+        final mockBridge = MockWindowsNativeBridge();
+        final mockStorage = InMemorySecureStorageService();
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              secureStorageProvider.overrideWithValue(mockStorage),
+              localDbProvider.overrideWithValue(db),
+              nativeBridgeProvider.overrideWithValue(mockBridge),
+            ],
+            child: const OrbitApp(enableNativePolling: false),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final container = ProviderScope.containerOf(tester.element(find.byType(OrbitShell)));
+        await container
+            .read(orbitShellModeProvider.notifier)
+            .setMode(OrbitShellMode.dashboardOverlay);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('orbit-command-pill')), findsNothing);
+        expect(find.text('Search commands, files, ports...'), findsNothing);
+        expect(find.text('AGENTIC MODE HUB'), findsNothing);
+
+        final aiSize = tester.getSize(find.byKey(const ValueKey('bento-card-ai')));
+        final focusSize = tester.getSize(find.byKey(const ValueKey('bento-card-focus')));
+        expect(aiSize.height, 390.0);
+        expect(aiSize.width, greaterThan(focusSize.width * 1.9));
       },
     );
 

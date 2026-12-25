@@ -225,4 +225,74 @@ export function registerWallpaperRoutes(app: FastifyInstance) {
       };
     },
   );
+
+  // Owner-scoped short-lived signed download URL for an uploaded wallpaper
+  r.get(
+    '/v1/wallpapers/:id/download-url',
+    {
+      preHandler: [app.authenticate],
+      schema: {
+        tags: ['Wallpapers'],
+        summary: 'Create a short-lived signed download URL for an owned cloud wallpaper',
+        security: [{ bearerAuth: [] }],
+        params: idParamSchema,
+        querystring: z.object({
+          expiresInSeconds: z.coerce.number().int().min(30).max(3600).default(300),
+        }),
+        response: {
+          200: z.object({
+            bucket: z.string(),
+            path: z.string(),
+            signedUrl: z.string(),
+            expiresInSeconds: z.number().int(),
+          }),
+          401: errorEnvelopeSchema,
+          403: errorEnvelopeSchema,
+          404: errorEnvelopeSchema,
+        },
+      },
+    },
+    async (request) => {
+      const { data: wp, error: fetchErr } = await request.supabase
+        .from('wallpapers')
+        .select('id, user_id, storage_path')
+        .eq('id', request.params.id)
+        .eq('user_id', request.user.id)
+        .is('deleted_at', null)
+        .maybeSingle();
+
+      if (fetchErr) handleDbError(fetchErr, 'Wallpaper');
+      const wallpaper = assertFound(wp, 'Wallpaper') as {
+        id: string;
+        user_id: string;
+        storage_path: string | null;
+      };
+
+      if (!wallpaper.storage_path) {
+        throw new AppError(404, 'NOT_FOUND', 'Wallpaper does not have a cloud storage object');
+      }
+
+      if (
+        !wallpaper.storage_path.startsWith(`${request.user.id}/`) ||
+        wallpaper.storage_path.includes('..')
+      ) {
+        throw new AppError(403, 'FORBIDDEN', 'Wallpaper storage_path does not belong to authenticated user');
+      }
+
+      const { data, error } = await request.supabase.storage
+        .from(WALLPAPER_BUCKET)
+        .createSignedUrl(wallpaper.storage_path, request.query.expiresInSeconds);
+
+      if (error || !data) {
+        throw new AppError(502, 'SERVICE_UNAVAILABLE', 'Failed to create wallpaper signed download URL');
+      }
+
+      return {
+        bucket: WALLPAPER_BUCKET,
+        path: wallpaper.storage_path,
+        signedUrl: data.signedUrl,
+        expiresInSeconds: request.query.expiresInSeconds,
+      };
+    },
+  );
 }

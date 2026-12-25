@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../app/orbit_providers.dart';
 import '../../core/theme/orbit_tokens.dart';
+import '../../platform/windows/hotkey_service.dart';
 import '../../platform/windows/windows_native_bridge.dart';
 
 class SettingsDialog extends ConsumerStatefulWidget {
@@ -61,6 +62,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     final opacity = ref.watch(appearanceOpacityProvider);
     final a11y = ref.watch(accessibilityOverridesProvider);
     final hotkeys = ref.watch(hotkeyProfilesProvider);
+    final voiceHotkeys = ref.watch(voiceHotkeyStatusProvider);
     final snapPresets = ref.watch(windowSnapPresetsProvider);
 
     User? currentUser;
@@ -113,6 +115,31 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 onChanged: (v) =>
                     ref.read(accessibilityOverridesProvider.notifier).setReducedMotion(v),
               ),
+              const Divider(color: OrbitTokens.borderSubtle),
+              const Text(
+                'Voice Hotkey (Copilot Key)',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              _VoiceHotkeyStatusRow(
+                label: 'Win + Shift + F23 (Copilot Key)',
+                status: voiceHotkeys.copilotStatus,
+              ),
+              const SizedBox(height: 4),
+              _VoiceHotkeyStatusRow(
+                label: 'Ctrl + Alt + Space (Fallback)',
+                status: voiceHotkeys.fallbackStatus,
+              ),
+              if (voiceHotkeys.copilotHeldBySystem) ...[
+                const SizedBox(height: 6),
+                const Text(
+                  'Windows is holding Win + Shift + F23. Remap the Copilot key in Windows Settings or use Ctrl + Alt + Space.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: OrbitTokens.statusPaused,
+                  ),
+                ),
+              ],
               const Divider(color: OrbitTokens.borderSubtle),
               const Text('Global Hotkey Profiles', style: TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
@@ -331,6 +358,49 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
+
+class _VoiceHotkeyStatusRow extends StatelessWidget {
+  final String label;
+  final HotkeyStatus status;
+
+  const _VoiceHotkeyStatusRow({
+    required this.label,
+    required this.status,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final (tone, statusLabel) = switch (status) {
+      HotkeyStatus.registered => (OrbitTokens.statusDone, 'Registered'),
+      HotkeyStatus.conflict => (OrbitTokens.statusPaused, 'Conflict'),
+      HotkeyStatus.error => (OrbitTokens.statusError, 'Error'),
+      HotkeyStatus.unavailable => (OrbitTokens.textMuted, 'Unavailable'),
+      HotkeyStatus.reserved => (OrbitTokens.statusPaused, 'Reserved'),
+      HotkeyStatus.invalid => (OrbitTokens.statusError, 'Invalid'),
+    };
+    return Row(
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(label, style: const TextStyle(fontSize: 12)),
+        ),
+        Text(
+          statusLabel,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: tone,
+          ),
         ),
       ],
     );

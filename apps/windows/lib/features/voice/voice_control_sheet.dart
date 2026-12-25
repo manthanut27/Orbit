@@ -14,7 +14,8 @@ enum VoiceControlUiState {
 
 enum VoiceDestination {
   antigravityIde('Antigravity IDE'),
-  claudeCode('Claude Code'),
+  claudeDesktop('Claude Desktop'),
+  chatgptDesktop('ChatGPT Desktop'),
   orbitAction('Orbit Action');
 
   final String label;

@@ -8,6 +8,13 @@ abstract class SecureStorageService {
   Future<String?> getGeminiApiKey();
   Future<void> setGeminiApiKey(String key);
   Future<void> deleteGeminiApiKey();
+  Future<String?> getSpotifyAccessToken();
+  Future<void> setSpotifyAccessToken(String token);
+  Future<void> deleteSpotifyAccessToken();
+  Future<String?> getSpotifyRefreshToken();
+  Future<void> setSpotifyRefreshToken(String token);
+  Future<String?> getSpotifyClientId();
+  Future<void> setSpotifyClientId(String clientId);
   Future<String> getOrCreateDatabaseKey();
 }
 
@@ -15,6 +22,9 @@ abstract class SecureStorageService {
 /// (CredRead / CredWrite / CredDelete), avoiding C++ ATL dependencies.
 class WindowsSecureStorageService implements SecureStorageService {
   static const _geminiKeyTarget = 'OrbitCompanion/gemini_api_key';
+  static const _spotifyTokenTarget = 'OrbitCompanion/spotify_access_token';
+  static const _spotifyRefreshTarget = 'OrbitCompanion/spotify_refresh_token';
+  static const _spotifyClientIdTarget = 'OrbitCompanion/spotify_client_id';
   static const _dbKeyTarget = 'OrbitCompanion/sqlite_cipher_key';
 
   String? _readCredential(String targetName) {
@@ -81,6 +91,37 @@ class WindowsSecureStorageService implements SecureStorageService {
   Future<void> deleteGeminiApiKey() async => _deleteCredential(_geminiKeyTarget);
 
   @override
+  Future<String?> getSpotifyAccessToken() async =>
+      _readCredential(_spotifyTokenTarget);
+
+  @override
+  Future<void> setSpotifyAccessToken(String token) async =>
+      _writeCredential(_spotifyTokenTarget, token.trim());
+
+  @override
+  Future<void> deleteSpotifyAccessToken() async {
+    _deleteCredential(_spotifyTokenTarget);
+    _deleteCredential(_spotifyRefreshTarget);
+    _deleteCredential(_spotifyClientIdTarget);
+  }
+
+  @override
+  Future<String?> getSpotifyRefreshToken() async =>
+      _readCredential(_spotifyRefreshTarget);
+
+  @override
+  Future<void> setSpotifyRefreshToken(String token) async =>
+      _writeCredential(_spotifyRefreshTarget, token.trim());
+
+  @override
+  Future<String?> getSpotifyClientId() async =>
+      _readCredential(_spotifyClientIdTarget);
+
+  @override
+  Future<void> setSpotifyClientId(String clientId) async =>
+      _writeCredential(_spotifyClientIdTarget, clientId.trim());
+
+  @override
   Future<String> getOrCreateDatabaseKey() async {
     final existing = _readCredential(_dbKeyTarget);
     if (existing != null && existing.isNotEmpty) {
@@ -96,7 +137,38 @@ class WindowsSecureStorageService implements SecureStorageService {
 
 class InMemorySecureStorageService implements SecureStorageService {
   String? _geminiKey;
+  String? _spotifyToken;
+  String? _spotifyRefreshToken;
+  String? _spotifyClientId;
   final String _dbKey = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+  @override
+  Future<String?> getSpotifyAccessToken() async => _spotifyToken;
+
+  @override
+  Future<void> setSpotifyAccessToken(String token) async =>
+      _spotifyToken = token.trim();
+
+  @override
+  Future<void> deleteSpotifyAccessToken() async {
+    _spotifyToken = null;
+    _spotifyRefreshToken = null;
+    _spotifyClientId = null;
+  }
+
+  @override
+  Future<String?> getSpotifyRefreshToken() async => _spotifyRefreshToken;
+
+  @override
+  Future<void> setSpotifyRefreshToken(String token) async =>
+      _spotifyRefreshToken = token.trim();
+
+  @override
+  Future<String?> getSpotifyClientId() async => _spotifyClientId;
+
+  @override
+  Future<void> setSpotifyClientId(String clientId) async =>
+      _spotifyClientId = clientId.trim();
 
   @override
   Future<String?> getGeminiApiKey() async => _geminiKey;

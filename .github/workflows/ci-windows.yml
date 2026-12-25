@@ -1,0 +1,62 @@
+name: CI Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/windows/**"
+      - "installer/**"
+      - ".github/workflows/ci-windows.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/windows/**"
+      - "installer/**"
+      - ".github/workflows/ci-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Analyze, Test & Build (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/windows
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Static analysis
+        run: flutter analyze
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Upload Windows runner artifact
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbit-windows-release
+          path: apps/windows/build/windows/x64/runner/Release
+          if-no-files-found: error
+          retention-days: 14

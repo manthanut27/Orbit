@@ -42,7 +42,12 @@ export const voiceMacroActionCategorySchema = z.enum([
   'allowlisted_tool',
   'ide_prompt_template',
 ]);
-export const targetIdeSchema = z.enum(['antigravity', 'claude_code', 'other']);
+export const targetIdeSchema = z.enum([
+  'antigravity',
+  'claude_desktop',
+  'chatgpt_desktop',
+  'other',
+]);
 
 export const voiceMacroSchema = z.object({
   id: uuidSchema,
@@ -183,7 +188,6 @@ export const wallpaperUploadUrlRequestSchema = z
 // 3. Agentic Workflows
 export const triggerIdeScopeSchema = z.enum([
   'antigravity',
-  'claude_code',
   'any_supported',
 ]);
 

@@ -376,6 +376,7 @@ abstract class WindowsNativeBridge {
   Future<Offset?> getCursorPosition();
   Future<Rect?> getWindowBounds();
   Future<Rect> getPrimaryMonitorBounds();
+  Future<Rect> getPrimaryMonitorWorkArea();
 
   Future<bool> isStartupEnabled();
   Future<void> setStartupEnabled(bool enabled);

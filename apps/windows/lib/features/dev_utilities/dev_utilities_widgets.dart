@@ -219,6 +219,23 @@ bool isLoopbackHost(String host) {
   return normalized == '127.0.0.1' || normalized == '::1' || normalized == 'localhost';
 }
 
+/// Validates that [url] is a safe `http://` loopback URL with an explicit
+/// valid TCP port (`1..65535`) and no embedded userinfo credentials.
+bool isSafeLocalhostUrl(String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return false;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null) return false;
+  if (uri.scheme.toLowerCase() != 'http') return false;
+  if (!uri.hasAuthority || !uri.hasPort) return false;
+  if (uri.userInfo.isNotEmpty) return false;
+  if (uri.port < 1 || uri.port > 65535) return false;
+  final host = uri.host.startsWith('[') && uri.host.endsWith(']')
+      ? uri.host.substring(1, uri.host.length - 1)
+      : uri.host;
+  return isLoopbackHost(host);
+}
+
 /// Strictly filters socket entries to loopback bindings only (`127.0.0.1`,
 /// `::1`, `localhost`) and valid TCP/UDP port numbers (`1..65535`).
 List<LocalPortEntry> filterLoopbackPorts(List<LocalPortEntry> entries) {
@@ -231,12 +248,14 @@ class LocalhostPortMonitorWidget extends StatelessWidget {
   final List<LocalPortEntry> entries;
   final bool isAvailable;
   final ValueChanged<String>? onCopyUrl;
+  final ValueChanged<String>? onOpenUrl;
 
   const LocalhostPortMonitorWidget({
     super.key,
     required this.entries,
     this.isAvailable = true,
     this.onCopyUrl,
+    this.onOpenUrl,
   });
 
   @override
@@ -295,6 +314,13 @@ class LocalhostPortMonitorWidget extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: OrbitTokens.typeCompact,
                       ),
+                    ),
+                    IconButton(
+                      tooltip: 'Open in browser',
+                      icon: const Icon(Icons.open_in_new, size: 14),
+                      onPressed: isSafeLocalhostUrl(entry.localUrl)
+                          ? () => onOpenUrl?.call(entry.localUrl)
+                          : null,
                     ),
                     IconButton(
                       tooltip: 'Copy local URL',
@@ -400,13 +426,14 @@ class NetworkVpnWidget extends StatelessWidget {
               style: const TextStyle(fontSize: 12, color: OrbitTokens.textSecondary),
             ),
             const SizedBox(height: OrbitTokens.spaceXs),
-            Row(
+            Wrap(
+              spacing: OrbitTokens.spaceMd,
+              runSpacing: OrbitTokens.spaceXs,
               children: [
                 Text(
                   '↓ ${_formatRate(snapshot.downloadKbps)}',
                   style: OrbitTokens.tabularStyle(fontSize: 12, color: OrbitTokens.accentBright),
                 ),
-                const SizedBox(width: OrbitTokens.spaceMd),
                 Text(
                   '↑ ${_formatRate(snapshot.uploadKbps)}',
                   style: OrbitTokens.tabularStyle(fontSize: 12, color: OrbitTokens.textPrimary),

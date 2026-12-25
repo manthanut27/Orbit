@@ -1,4 +1,7 @@
+import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../platform/windows/windows_native_bridge.dart';
 
 enum WallpaperPlaybackState {
@@ -179,6 +182,16 @@ class WallpaperState {
     this.errorMessage,
   });
 
+  bool get hasImageWallpaper =>
+      selectedPath != null &&
+      !isVideo &&
+      playbackState != WallpaperPlaybackState.mediaError;
+
+  bool get hasVideoWallpaper =>
+      selectedPath != null &&
+      isVideo &&
+      playbackState != WallpaperPlaybackState.mediaError;
+
   WallpaperState copyWith({
     WallpaperPlaybackState? playbackState,
     String? selectedPath,
@@ -202,8 +215,128 @@ class WallpaperState {
 }
 
 class WallpaperController extends Notifier<WallpaperState> {
+  static const String prefKeyPath = 'orbit_wallpaper_path';
+  static const String prefKeyIsVideo = 'orbit_wallpaper_is_video';
+  static const String prefKeyPauseOnBattery = 'orbit_wallpaper_pause_on_battery';
+  static const String prefKeyLowBatteryThreshold = 'orbit_wallpaper_low_battery_threshold';
+
+  /// Honest disclosure: `pubspec.yaml` does not include `video_player_win` or `media_kit`.
+  static const String videoPlaybackUnavailableNotice =
+      'Video selected — requires video_player_win/media_kit to loop frames';
+
   @override
   WallpaperState build() => const WallpaperState();
+
+  /// Loads persisted wallpaper preferences and re-validates any saved local file.
+  /// Falls back silently if `SharedPreferences` is unavailable (e.g. headless tests).
+  Future<void> restorePersisted({PowerStatus? power}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedPause = prefs.getBool(prefKeyPauseOnBattery) ?? true;
+      final savedThreshold = (prefs.getInt(prefKeyLowBatteryThreshold) ?? 20).clamp(5, 50);
+      final savedPath = prefs.getString(prefKeyPath);
+
+      state = state.copyWith(
+        pauseOnBattery: savedPause,
+        lowBatteryThreshold: savedThreshold,
+      );
+
+      if (savedPath == null || savedPath.trim().isEmpty) return;
+
+      final file = File(savedPath.trim());
+      if (!file.existsSync()) {
+        state = state.copyWith(
+          clearSelectedPath: true,
+          isVideo: false,
+          playbackState: WallpaperPlaybackState.staticFallback,
+          clearError: true,
+        );
+        return;
+      }
+
+      await selectMediaFile(
+        savedPath.trim(),
+        power: power ?? const PowerStatus.unavailable(),
+      );
+    } catch (_) {
+      // Graceful fallback when shared_preferences platform channel is unavailable.
+    }
+  }
+
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final path = state.selectedPath;
+      if (path == null || path.isEmpty) {
+        await prefs.remove(prefKeyPath);
+        await prefs.remove(prefKeyIsVideo);
+      } else {
+        await prefs.setString(prefKeyPath, path);
+        await prefs.setBool(prefKeyIsVideo, state.isVideo);
+      }
+      await prefs.setBool(prefKeyPauseOnBattery, state.pauseOnBattery);
+      await prefs.setInt(prefKeyLowBatteryThreshold, state.lowBatteryThreshold);
+    } catch (_) {
+      // Graceful fallback when shared_preferences platform channel is unavailable.
+    }
+  }
+
+  /// Reads size + first 16 header bytes from disk and validates through [WallpaperMediaValidator].
+  Future<WallpaperValidationResult> selectMediaFile(
+    String path, {
+    required PowerStatus power,
+  }) async {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) {
+      return selectMedia(path: trimmed, power: power);
+    }
+
+    // Run path & extension checks before touching the filesystem.
+    final preCheck = WallpaperMediaValidator.validate(path: trimmed);
+    if (!preCheck.isValid) {
+      state = state.copyWith(
+        playbackState: WallpaperPlaybackState.mediaError,
+        errorMessage: preCheck.errorMessage,
+      );
+      return preCheck;
+    }
+
+    try {
+      final file = File(trimmed);
+      if (!file.existsSync()) {
+        const res = WallpaperValidationResult.invalid('Selected file does not exist.');
+        state = state.copyWith(
+          playbackState: WallpaperPlaybackState.mediaError,
+          errorMessage: res.errorMessage,
+        );
+        return res;
+      }
+      final stat = file.statSync();
+      final header = _readHeaderBytes(file, 16);
+      return selectMedia(
+        path: trimmed,
+        sizeBytes: stat.size,
+        headerBytes: header,
+        power: power,
+      );
+    } on FileSystemException catch (e) {
+      final res = WallpaperValidationResult.invalid('Unable to read file: ${e.message}');
+      state = state.copyWith(
+        playbackState: WallpaperPlaybackState.mediaError,
+        errorMessage: res.errorMessage,
+      );
+      return res;
+    }
+  }
+
+  static List<int> _readHeaderBytes(File file, int count) {
+    final raf = file.openSync();
+    try {
+      return raf.readSync(count);
+    } finally {
+      raf.closeSync();
+    }
+  }
 
   /// Computes playback state from power telemetry and user policy without fabricating
   /// battery readings on desktops where [PowerStatus.isAvailable] is `false`.
@@ -260,6 +393,7 @@ class WallpaperController extends Notifier<WallpaperState> {
       playbackState: nextPlayback,
       clearError: true,
     );
+    _persist();
     return result;
   }
 
@@ -270,6 +404,7 @@ class WallpaperController extends Notifier<WallpaperState> {
       playbackState: WallpaperPlaybackState.staticFallback,
       clearError: true,
     );
+    _persist();
   }
 
   void onPowerChanged(PowerStatus power) {
@@ -309,6 +444,7 @@ class WallpaperController extends Notifier<WallpaperState> {
         power: power,
       ),
     );
+    _persist();
   }
 
   void setLowBatteryThreshold(int threshold, {required PowerStatus power}) {
@@ -323,6 +459,7 @@ class WallpaperController extends Notifier<WallpaperState> {
         power: power,
       ),
     );
+    _persist();
   }
 }
 

@@ -47,9 +47,22 @@ void main() {
       expect(bridge.currentMode, OverlayMode.strip);
       expect(bridge.modeHistory, contains(OverlayMode.strip));
       expect((await bridge.getWindowBounds())!.size, const Size(980, 88));
+      expect(bridge.isAlwaysOnTop, isTrue);
+      expect(bridge.isVisibleInTaskbar, isFalse);
 
+      // Orbit Full-Screen Mode behaves like a normal window:
+      // uses work area (leaves taskbar visible), not always-on-top, visible in taskbar.
       await bridge.setOverlayMode(OverlayMode.fullscreen);
-      expect((await bridge.getWindowBounds()), bridge.primaryMonitorBounds);
+      expect((await bridge.getWindowBounds()), bridge.primaryMonitorWorkArea);
+      expect(bridge.isAlwaysOnTop, isFalse);
+      expect(bridge.isVisibleInTaskbar, isTrue);
+
+      // Returning to overlay modes restores always-on-top & hides from taskbar.
+      for (final mode in [OverlayMode.indicator, OverlayMode.strip, OverlayMode.dashboard]) {
+        await bridge.setOverlayMode(mode);
+        expect(bridge.isAlwaysOnTop, isTrue, reason: 'Expected alwaysOnTop for $mode');
+        expect(bridge.isVisibleInTaskbar, isFalse, reason: 'Expected hidden taskbar for $mode');
+      }
     });
   });
 
