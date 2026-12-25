@@ -37,7 +37,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^3.5.0
   http: ^1.7.0
-  supabase_flutter: ^2.18.5
+  supabase_flutter: ^2.18.6
   sqlite3: ^3.9.3
   win32: ^6.4.0
   ffi: ^2.2.0
