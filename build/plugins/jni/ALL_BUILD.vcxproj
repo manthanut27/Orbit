@@ -141,6 +141,10 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </ProjectReference>
+    <ProjectReference Include="C:\Users\manthan\Desktop\dev projects\Orbit\build\plugins\jni\shared\jni.vcxproj">
+      <Project>{12A374DB-6583-3A44-AEC8-3AC65BC75E88}</Project>
+      <Name>jni</Name>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

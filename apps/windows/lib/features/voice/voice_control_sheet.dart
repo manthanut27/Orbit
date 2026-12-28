@@ -118,9 +118,10 @@ class _VoiceControlSheetState extends State<VoiceControlSheet> {
               text: 'Microphone permission denied. Enable access in Windows Privacy settings.',
             )
           else if (state == VoiceControlUiState.micUnavailable)
-            const _NoticeBanner(
+            _NoticeBanner(
               tone: OrbitStatusTone.unknown,
-              text: 'Microphone or STT engine is unavailable on this device.',
+              text: widget.errorMessage ??
+                  'Microphone or STT engine is unavailable on this device.',
             )
           else if (state == VoiceControlUiState.error)
             _NoticeBanner(

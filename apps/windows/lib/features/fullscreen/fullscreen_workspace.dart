@@ -10,12 +10,18 @@ import '../../core/theme/orbit_glass.dart';
 import '../../core/theme/orbit_tokens.dart';
 import '../../platform/windows/local_dev_probe.dart';
 import '../../platform/windows/windows_native_bridge.dart';
+import '../ai/action_approval_dialog.dart';
+import '../ai/desktop_tools.dart';
+import '../ai/gemini_service.dart';
+import '../ambient_audio/ambient_mixer_widget.dart';
 import '../dashboard/productivity_widgets.dart';
 import '../dashboard/utility_widgets.dart';
 import '../dev_utilities/dev_utilities_widgets.dart';
 import '../settings/settings_dialog.dart';
 import '../spotify/spotify_widget.dart';
+import '../voice/gemini_audio_service.dart';
 import '../voice/voice_control_sheet.dart';
+import '../voice/voice_controller.dart';
 import '../wallpaper/wallpaper_controller.dart';
 import '../wallpaper/wallpaper_picker_sheet.dart';
 
@@ -336,39 +342,17 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
                                     constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                                     padding: EdgeInsets.zero,
                                     onPressed: () async {
-                                      final micState = await ref
-                                          .read(nativeBridgeProvider)
-                                          .checkMicrophoneAvailability();
                                       if (!context.mounted) return;
-                                      final uiState = switch (micState) {
-                                        MicCaptureState.permissionDenied =>
-                                          VoiceControlUiState.permissionDenied,
-                                        MicCaptureState.unavailable =>
-                                          VoiceControlUiState.micUnavailable,
-                                        MicCaptureState.error => VoiceControlUiState.error,
-                                        _ => VoiceControlUiState.idle,
-                                      };
                                       await showDialog<void>(
                                         context: context,
-                                        builder: (dialogCtx) => Dialog(
+                                        builder: (_) => Dialog(
                                           backgroundColor: Colors.transparent,
                                           insetPadding: const EdgeInsets.all(24),
                                           child: ConstrainedBox(
                                             constraints: const BoxConstraints(maxWidth: 480),
-                                            child: VoiceControlSheet(
-                                              initialState: uiState,
-                                              onDiscard: () => Navigator.of(dialogCtx).pop(),
-                                              onConfirmSend: (prompt, destination) async {
-                                                await Clipboard.setData(
-                                                  ClipboardData(text: prompt),
-                                                );
-                                                if (dialogCtx.mounted) {
-                                                  Navigator.of(dialogCtx).pop();
-                                                }
-                                                _showFeedback(
-                                                  'Prompt copied for ${destination.label}',
-                                                );
-                                              },
+                                            child: _LiveVoiceDialog(
+                                              hostContext: context,
+                                              onFeedback: _showFeedback,
                                             ),
                                           ),
                                         ),
@@ -918,3 +902,217 @@ String _labelForAgenticState(AgenticTaskState state) => switch (state) {
       AgenticTaskState.error => 'Error',
       AgenticTaskState.unknown => 'Unknown',
     };
+
+class _LiveVoiceDialog extends ConsumerStatefulWidget {
+  final BuildContext hostContext;
+  final ValueChanged<String> onFeedback;
+
+  const _LiveVoiceDialog({
+    required this.hostContext,
+    required this.onFeedback,
+  });
+
+  @override
+  ConsumerState<_LiveVoiceDialog> createState() => _LiveVoiceDialogState();
+}
+
+class _LiveVoiceDialogState extends ConsumerState<_LiveVoiceDialog> {
+  static const _missingKeyMessage =
+      'Add your Gemini API key in Settings to use voice transcription.';
+
+  final AudioCaptureClient _captureClient = const MethodChannelAudioCaptureClient();
+  late final VoiceController _controller;
+
+  VoiceControlUiState _overrideState = VoiceControlUiState.idle;
+  bool _hasOverrideState = false;
+  String? _overrideError;
+  int _sheetNonce = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = VoiceController(
+      captureClient: _captureClient,
+      audioService: GeminiAudioService(),
+    )..addListener(_onControllerChanged);
+    _checkAvailability();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    setState(() {
+      _hasOverrideState = false;
+      _overrideError = null;
+      _sheetNonce++;
+    });
+  }
+
+  Future<void> _checkAvailability() async {
+    final result = await _captureClient.checkAvailability();
+    if (!mounted) return;
+    final mapped = switch (result.status) {
+      AudioCaptureStatus.ok || AudioCaptureStatus.empty => null,
+      AudioCaptureStatus.permissionDenied => VoiceControlUiState.permissionDenied,
+      AudioCaptureStatus.micUnavailable => VoiceControlUiState.micUnavailable,
+      AudioCaptureStatus.error => VoiceControlUiState.error,
+    };
+    if (mapped != null) {
+      setState(() {
+        _hasOverrideState = true;
+        _overrideState = mapped;
+        _overrideError = result.message;
+        _sheetNonce++;
+      });
+    }
+  }
+
+  Future<void> _startListening() async {
+    setState(() {
+      _hasOverrideState = false;
+      _overrideError = null;
+    });
+    await _controller.startListening();
+  }
+
+  Future<void> _stopAndTranscribe() async {
+    final apiKey = await ref.read(secureStorageProvider).getGeminiApiKey();
+    if (apiKey == null || apiKey.trim().isEmpty) {
+      await _controller.cancel();
+      if (!mounted) return;
+      setState(() {
+        _hasOverrideState = true;
+        _overrideState = VoiceControlUiState.error;
+        _overrideError = _missingKeyMessage;
+        _sheetNonce++;
+      });
+      return;
+    }
+    await _controller.stopAndTranscribe(apiKey: apiKey.trim());
+  }
+
+  Future<void> _handleConfirm(
+    String prompt,
+    VoiceDestination destination,
+  ) async {
+    if (destination != VoiceDestination.orbitAction) {
+      await Clipboard.setData(ClipboardData(text: prompt));
+      if (mounted) Navigator.of(context).pop();
+      widget.onFeedback('Prompt copied for ${destination.label}');
+      return;
+    }
+
+    if (mounted) Navigator.of(context).pop();
+    if (!widget.hostContext.mounted) return;
+
+    try {
+      final res = await ref.read(geminiServiceProvider).sendPrompt(prompt);
+      if (res.proposedAction != null && widget.hostContext.mounted) {
+        final approved = await ActionApprovalDialog.requestApproval(
+          widget.hostContext,
+          res.proposedAction!,
+        );
+        final executor = DesktopActionExecutor(
+          native: ref.read(nativeBridgeProvider),
+          api: ref.read(apiClientProvider),
+          onCreateTask: (title, priority) async {
+            ref.read(tasksProvider.notifier).addTask(title, priority: priority);
+          },
+          onUpdateTask: (args) async {
+            final taskId = args['id'] as String?;
+            if (taskId == null || taskId.isEmpty) {
+              throw ArgumentError('update_task requires a task id.');
+            }
+            final tasks = ref.read(tasksProvider);
+            final existing = tasks.where((t) => t['id'] == taskId).firstOrNull;
+            if (existing == null) {
+              throw ArgumentError('Task not found: $taskId');
+            }
+            ref.read(tasksProvider.notifier).toggleTask(existing);
+          },
+          onAmbientMixerAction: (args) async {
+            final mixer = ref.read(ambientMixerProvider.notifier);
+            final action = (args['action'] as String?) ?? 'toggle';
+            final preset = args['preset'] as String?;
+            if (preset != null && preset.isNotEmpty) {
+              mixer.applyPreset(preset);
+            } else if (action == 'toggle' ||
+                action == 'play' ||
+                action == 'pause') {
+              mixer.toggleMaster();
+            }
+          },
+        );
+        final execResult = await executor.executeApproved(
+          res.proposedAction!,
+          userApproved: approved,
+        );
+        widget.onFeedback(execResult.message);
+      } else if (res.text.isNotEmpty) {
+        widget.onFeedback(res.text);
+      }
+    } catch (e) {
+      widget.onFeedback(redactApiKey(e.toString()));
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onControllerChanged);
+    if (_controller.isListening) {
+      _controller.cancel();
+    }
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveState = _hasOverrideState ? _overrideState : _controller.state;
+    final effectiveError = _hasOverrideState ? _overrideError : _controller.errorMessage;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        VoiceControlSheet(
+          key: ValueKey('fs-voice-sheet-$_sheetNonce-$effectiveState'),
+          initialState: effectiveState,
+          initialTranscript: _controller.transcript,
+          initialDestination: VoiceDestination.orbitAction,
+          errorMessage: effectiveError,
+          onReRecord: _startListening,
+          onDiscard: () {
+            if (_controller.isListening) {
+              _controller.cancel();
+            }
+            Navigator.of(context).pop();
+          },
+          onConfirmSend: _handleConfirm,
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (effectiveState == VoiceControlUiState.listening)
+              FilledButton.icon(
+                onPressed: _stopAndTranscribe,
+                icon: const Icon(Icons.stop_circle_outlined, size: 16),
+                label: const Text('Stop & Transcribe'),
+              )
+            else if (effectiveState == VoiceControlUiState.idle ||
+                effectiveState == VoiceControlUiState.error ||
+                effectiveState == VoiceControlUiState.review)
+              FilledButton.tonalIcon(
+                onPressed: _startListening,
+                icon: const Icon(Icons.mic_none_outlined, size: 16),
+                label: Text(
+                  effectiveState == VoiceControlUiState.review
+                      ? 'Record Again'
+                      : 'Start Listening',
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}

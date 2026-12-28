@@ -16,5 +16,6 @@ C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/url_launcher_windows/C
 C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/url_launcher_windows/CMakeFiles/ALL_BUILD.dir
 C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/jni/CMakeFiles/INSTALL.dir
 C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/jni/CMakeFiles/ALL_BUILD.dir
+C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/jni/shared/CMakeFiles/jni.dir
 C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/jni/shared/CMakeFiles/INSTALL.dir
 C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/jni/shared/CMakeFiles/ALL_BUILD.dir

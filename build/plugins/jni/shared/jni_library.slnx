@@ -8,6 +8,7 @@
 	</Configurations>
 	<Project Path="ALL_BUILD.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="4380d1f9-4303-3ce4-a11b-3aaef1268267" DefaultStartup="true">
 		<BuildDependency Project="../../../ZERO_CHECK.vcxproj"/>
+		<BuildDependency Project="jni.vcxproj"/>
 	</Project>
 	<Project Path="INSTALL.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="26603dd7-5a8f-38b6-a36a-a8916bee2107">
 		<BuildDependency Project="ALL_BUILD.vcxproj"/>
@@ -17,4 +18,7 @@
 		<Build Solution="Release|*" Project="false"/>
 	</Project>
 	<Project Path="../../../ZERO_CHECK.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="113efd60-35cc-3d1a-9512-537d827c65ac"/>
+	<Project Path="jni.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="12a374db-6583-3a44-aec8-3ac65bc75e88">
+		<BuildDependency Project="../../../ZERO_CHECK.vcxproj"/>
+	</Project>
 </Solution>

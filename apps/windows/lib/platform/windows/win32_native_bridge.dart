@@ -1059,30 +1059,141 @@ class Win32NativeBridge implements WindowsNativeBridge {
     }
   }
 
+  static const MethodChannel _audioCaptureChannel =
+      MethodChannel('orbit/audio_capture');
+
   @override
   Future<MicCaptureState> checkMicrophoneAvailability() async {
-    // Exact STT engine/provider remains an open decision in spec.md.
-    return MicCaptureState.unavailable;
+    try {
+      final res = await _audioCaptureChannel
+          .invokeMapMethod<Object?, Object?>('checkAvailability');
+      final status = res?['status'] as String?;
+      return switch (status) {
+        'ok' => MicCaptureState.idle,
+        'permissionDenied' => MicCaptureState.permissionDenied,
+        'micUnavailable' => MicCaptureState.unavailable,
+        'error' => MicCaptureState.error,
+        _ => MicCaptureState.unavailable,
+      };
+    } on MissingPluginException {
+      return MicCaptureState.unavailable;
+    } on PlatformException {
+      return MicCaptureState.unavailable;
+    } catch (_) {
+      return MicCaptureState.unavailable;
+    }
   }
 
   @override
   Future<VoiceCaptureResult> startVoiceCapture() async {
-    return const VoiceCaptureResult(
-      state: MicCaptureState.unavailable,
-      message: 'Voice STT engine is not yet configured.',
-    );
+    try {
+      final res = await _audioCaptureChannel
+          .invokeMapMethod<Object?, Object?>('startCapture');
+      final status = res?['status'] as String?;
+      final message = res?['message'] as String?;
+      return switch (status) {
+        'ok' => VoiceCaptureResult(
+            state: MicCaptureState.listening,
+            message: message,
+          ),
+        'permissionDenied' => VoiceCaptureResult(
+            state: MicCaptureState.permissionDenied,
+            message: message ??
+                'Microphone permission denied. Enable access in Windows Privacy settings.',
+          ),
+        'micUnavailable' => VoiceCaptureResult(
+            state: MicCaptureState.unavailable,
+            message: message ?? 'Native audio capture is unavailable on this build.',
+          ),
+        _ => VoiceCaptureResult(
+            state: MicCaptureState.error,
+            message: message ?? 'Could not start microphone capture.',
+          ),
+      };
+    } on MissingPluginException {
+      return const VoiceCaptureResult(
+        state: MicCaptureState.unavailable,
+        message: 'Native audio capture is unavailable on this build.',
+      );
+    } on PlatformException catch (e) {
+      return VoiceCaptureResult(
+        state: MicCaptureState.error,
+        message: e.message ?? 'Failed to start microphone capture.',
+      );
+    } catch (_) {
+      return const VoiceCaptureResult(
+        state: MicCaptureState.error,
+        message: 'Failed to start microphone capture.',
+      );
+    }
   }
 
   @override
   Future<VoiceCaptureResult> stopVoiceCapture() async {
-    return const VoiceCaptureResult(
-      state: MicCaptureState.unavailable,
-      message: 'Voice STT engine is not yet configured.',
-    );
+    try {
+      final res = await _audioCaptureChannel
+          .invokeMapMethod<Object?, Object?>('stopCapture');
+      final status = res?['status'] as String?;
+      final message = res?['message'] as String?;
+      // Zero transient audio bytes if returned on this path; never retain or log.
+      final rawBytes = res?['wavBytes'];
+      if (rawBytes is Uint8List) {
+        rawBytes.fillRange(0, rawBytes.length, 0);
+      }
+      return switch (status) {
+        'ok' => VoiceCaptureResult(
+            state: MicCaptureState.idle,
+            isFinal: true,
+            message: message ?? 'Audio captured for transcription.',
+          ),
+        'empty' => VoiceCaptureResult(
+            state: MicCaptureState.idle,
+            message: message ?? 'No audio was captured.',
+          ),
+        'permissionDenied' => VoiceCaptureResult(
+            state: MicCaptureState.permissionDenied,
+            message: message ??
+                'Microphone permission denied. Enable access in Windows Privacy settings.',
+          ),
+        'micUnavailable' => VoiceCaptureResult(
+            state: MicCaptureState.unavailable,
+            message: message ?? 'Native audio capture is unavailable on this build.',
+          ),
+        _ => VoiceCaptureResult(
+            state: MicCaptureState.error,
+            message: message ?? 'Microphone capture failed. Please retry.',
+          ),
+      };
+    } on MissingPluginException {
+      return const VoiceCaptureResult(
+        state: MicCaptureState.unavailable,
+        message: 'Native audio capture is unavailable on this build.',
+      );
+    } on PlatformException catch (e) {
+      return VoiceCaptureResult(
+        state: MicCaptureState.error,
+        message: e.message ?? 'Failed to stop microphone capture.',
+      );
+    } catch (_) {
+      return const VoiceCaptureResult(
+        state: MicCaptureState.error,
+        message: 'Failed to stop microphone capture.',
+      );
+    }
   }
 
   @override
-  Future<void> cancelVoiceCapture() async {}
+  Future<void> cancelVoiceCapture() async {
+    try {
+      await _audioCaptureChannel.invokeMethod<void>('cancelCapture');
+    } on MissingPluginException {
+      // No native bridge registered; nothing to discard.
+    } on PlatformException {
+      // Best-effort cancellation.
+    } catch (_) {
+      // Best-effort cancellation.
+    }
+  }
 
   @override
   Future<List<DetectedIdeStatus>> detectAgenticIdes({

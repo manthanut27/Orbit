@@ -235,7 +235,7 @@ JAVA_INCLUDE_PATH:PATH=C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/
 JAVA_INCLUDE_PATH2:PATH=C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/.plugin_symlinks/jni/src/../third_party
 
 //Java Virtual Machine library
-JAVA_JVM_LIBRARY:FILEPATH=JAVA_JVM_LIBRARY-NOTFOUND
+JAVA_JVM_LIBRARY:FILEPATH=C:/Program Files/Android/Android Studio/jbr/lib/jvm.lib
 
 //Value Computed by CMake
 app_links_BINARY_DIR:STATIC=C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/app_links
@@ -251,6 +251,9 @@ jni_BINARY_DIR:STATIC=C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/
 
 //Value Computed by CMake
 jni_IS_TOP_LEVEL:STATIC=OFF
+
+//Dependencies for the target
+jni_LIB_DEPENDS:STATIC=general;C:/Program Files/Android/Android Studio/jbr/lib/jvm.lib;
 
 //Value Computed by CMake
 jni_SOURCE_DIR:STATIC=C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/.plugin_symlinks/jni/windows
@@ -438,6 +441,8 @@ CMAKE_STATIC_LINKER_FLAGS_RELEASE-ADVANCED:INTERNAL=1
 CMAKE_STATIC_LINKER_FLAGS_RELWITHDEBINFO-ADVANCED:INTERNAL=1
 //ADVANCED property for variable: CMAKE_VERBOSE_MAKEFILE
 CMAKE_VERBOSE_MAKEFILE-ADVANCED:INTERNAL=1
+//Details about finding JNI
+FIND_PACKAGE_MESSAGE_DETAILS_JNI:INTERNAL=[C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows/flutter/ephemeral/.plugin_symlinks/jni/src/../third_party][found components: JVM ][v()]
 //ADVANCED property for variable: JAVA_INCLUDE_PATH
 JAVA_INCLUDE_PATH-ADVANCED:INTERNAL=1
 //ADVANCED property for variable: JAVA_INCLUDE_PATH2

@@ -162,7 +162,7 @@ endif()
 if(CMAKE_INSTALL_COMPONENT STREQUAL "Runtime" OR NOT CMAKE_INSTALL_COMPONENT)
   if(CMAKE_INSTALL_CONFIG_NAME MATCHES "^([Dd][Ee][Bb][Uu][Gg])$")
     list(APPEND CMAKE_ABSOLUTE_DESTINATION_FILES
-     "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Debug/app_links_plugin.dll;C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Debug/url_launcher_windows_plugin.dll")
+     "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Debug/app_links_plugin.dll;C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Debug/url_launcher_windows_plugin.dll;C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Debug/dartjni.dll")
     if(CMAKE_WARN_ON_ABSOLUTE_INSTALL_DESTINATION)
       message(WARNING "ABSOLUTE path INSTALL DESTINATION : ${CMAKE_ABSOLUTE_DESTINATION_FILES}")
     endif()
@@ -172,10 +172,11 @@ if(CMAKE_INSTALL_COMPONENT STREQUAL "Runtime" OR NOT CMAKE_INSTALL_COMPONENT)
     file(INSTALL DESTINATION "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Debug" TYPE FILE FILES
       "C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/app_links/Debug/app_links_plugin.dll"
       "C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/url_launcher_windows/Debug/url_launcher_windows_plugin.dll"
+      "C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/jni/shared/Debug/dartjni.dll"
       )
   elseif(CMAKE_INSTALL_CONFIG_NAME MATCHES "^([Pp][Rr][Oo][Ff][Ii][Ll][Ee])$")
     list(APPEND CMAKE_ABSOLUTE_DESTINATION_FILES
-     "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Profile/app_links_plugin.dll;C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Profile/url_launcher_windows_plugin.dll")
+     "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Profile/app_links_plugin.dll;C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Profile/url_launcher_windows_plugin.dll;C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Profile/dartjni.dll")
     if(CMAKE_WARN_ON_ABSOLUTE_INSTALL_DESTINATION)
       message(WARNING "ABSOLUTE path INSTALL DESTINATION : ${CMAKE_ABSOLUTE_DESTINATION_FILES}")
     endif()
@@ -185,10 +186,11 @@ if(CMAKE_INSTALL_COMPONENT STREQUAL "Runtime" OR NOT CMAKE_INSTALL_COMPONENT)
     file(INSTALL DESTINATION "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Profile" TYPE FILE FILES
       "C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/app_links/Profile/app_links_plugin.dll"
       "C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/url_launcher_windows/Profile/url_launcher_windows_plugin.dll"
+      "C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/jni/shared/Profile/dartjni.dll"
       )
   elseif(CMAKE_INSTALL_CONFIG_NAME MATCHES "^([Rr][Ee][Ll][Ee][Aa][Ss][Ee])$")
     list(APPEND CMAKE_ABSOLUTE_DESTINATION_FILES
-     "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Release/app_links_plugin.dll;C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Release/url_launcher_windows_plugin.dll")
+     "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Release/app_links_plugin.dll;C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Release/url_launcher_windows_plugin.dll;C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Release/dartjni.dll")
     if(CMAKE_WARN_ON_ABSOLUTE_INSTALL_DESTINATION)
       message(WARNING "ABSOLUTE path INSTALL DESTINATION : ${CMAKE_ABSOLUTE_DESTINATION_FILES}")
     endif()
@@ -198,6 +200,7 @@ if(CMAKE_INSTALL_COMPONENT STREQUAL "Runtime" OR NOT CMAKE_INSTALL_COMPONENT)
     file(INSTALL DESTINATION "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Release" TYPE FILE FILES
       "C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/app_links/Release/app_links_plugin.dll"
       "C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/url_launcher_windows/Release/url_launcher_windows_plugin.dll"
+      "C:/Users/manthan/Desktop/dev projects/Orbit/build/plugins/jni/shared/Release/dartjni.dll"
       )
   endif()
 endif()

@@ -153,6 +153,10 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
       <Project>{D9D6FB81-8DF4-351E-862D-C0762C75FC4B}</Project>
       <Name>flutter_wrapper_plugin</Name>
     </ProjectReference>
+    <ProjectReference Include="C:\Users\manthan\Desktop\dev projects\Orbit\build\plugins\jni\shared\jni.vcxproj">
+      <Project>{12A374DB-6583-3A44-AEC8-3AC65BC75E88}</Project>
+      <Name>jni</Name>
+    </ProjectReference>
     <ProjectReference Include="C:\Users\manthan\Desktop\dev projects\Orbit\build\runner\orbit_windows.vcxproj">
       <Project>{807E4F63-F369-3CC3-94E9-A0E2946B83B9}</Project>
       <Name>orbit_windows</Name>

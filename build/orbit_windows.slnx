@@ -11,6 +11,7 @@
 		<BuildDependency Project="plugins/app_links/app_links_plugin.vcxproj"/>
 		<BuildDependency Project="flutter/flutter_wrapper_app.vcxproj"/>
 		<BuildDependency Project="flutter/flutter_wrapper_plugin.vcxproj"/>
+		<BuildDependency Project="plugins/jni/shared/jni.vcxproj"/>
 		<BuildDependency Project="runner/orbit_windows.vcxproj"/>
 		<BuildDependency Project="plugins/url_launcher_windows/url_launcher_windows_plugin.vcxproj"/>
 	</Project>
@@ -34,6 +35,9 @@
 	<Project Path="flutter/flutter_wrapper_plugin.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="d9d6fb81-8df4-351e-862d-c0762c75fc4b">
 		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
 		<BuildDependency Project="flutter/flutter_assemble.vcxproj"/>
+	</Project>
+	<Project Path="plugins/jni/shared/jni.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="12a374db-6583-3a44-aec8-3ac65bc75e88">
+		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
 	</Project>
 	<Project Path="runner/orbit_windows.vcxproj" Type="8bc9ceb8-8b4a-11d0-8d11-00a0c91bc942" Id="807e4f63-f369-3cc3-94e9-a0e2946b83b9">
 		<BuildDependency Project="ZERO_CHECK.vcxproj"/>
