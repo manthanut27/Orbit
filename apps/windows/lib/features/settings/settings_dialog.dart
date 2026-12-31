@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../app/orbit_providers.dart';
 import '../../core/theme/orbit_tokens.dart';
 import '../../platform/windows/hotkey_service.dart';
@@ -15,8 +14,6 @@ class SettingsDialog extends ConsumerStatefulWidget {
 
 class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   final _geminiKeyCtrl = TextEditingController();
-  final _emailCtrl = TextEditingController();
-  final _passwordCtrl = TextEditingController();
   final Map<String, TextEditingController> _hotkeyCtrls = {};
   bool _startupEnabled = false;
   bool _hasGeminiKey = false;
@@ -49,8 +46,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   @override
   void dispose() {
     _geminiKeyCtrl.dispose();
-    _emailCtrl.dispose();
-    _passwordCtrl.dispose();
     for (final ctrl in _hotkeyCtrls.values) {
       ctrl.dispose();
     }
@@ -65,14 +60,9 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     final voiceHotkeys = ref.watch(voiceHotkeyStatusProvider);
     final snapPresets = ref.watch(windowSnapPresetsProvider);
 
-    User? currentUser;
-    try {
-      currentUser = Supabase.instance.client.auth.currentUser;
-    } catch (_) {}
-
     return AlertDialog(
       backgroundColor: OrbitTokens.bgCard,
-      title: const Text('Orbit Settings & Account'),
+      title: const Text('Orbit Settings'),
       content: SizedBox(
         width: 500,
         child: SingleChildScrollView(
@@ -287,65 +277,13 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 ],
               ),
               const Divider(color: OrbitTokens.borderSubtle, height: 24),
-              const Text('Cloud Account (Supabase Auth)', style: TextStyle(fontWeight: FontWeight.w600)),
+              const Text('Storage (Offline Local-Only)', style: TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
-              if (currentUser != null) ...[
-                Text('Signed in as ${currentUser.email ?? currentUser.id}'),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: () async {
-                    await Supabase.instance.client.auth.signOut();
-                    setState(() => _statusMessage = 'Signed out.');
-                  },
-                  child: const Text('Sign Out'),
-                ),
-              ] else ...[
-                TextField(
-                  controller: _emailCtrl,
-                  decoration: const InputDecoration(hintText: 'Email', isDense: true),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _passwordCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(hintText: 'Password', isDense: true),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    FilledButton(
-                      onPressed: () async {
-                        try {
-                          await Supabase.instance.client.auth.signInWithPassword(
-                            email: _emailCtrl.text.trim(),
-                            password: _passwordCtrl.text,
-                          );
-                          await ref.read(syncProvider.notifier).syncNow();
-                          if (mounted) setState(() => _statusMessage = 'Signed in and synced.');
-                        } catch (e) {
-                          if (mounted) setState(() => _statusMessage = 'Sign-in error: $e');
-                        }
-                      },
-                      child: const Text('Sign In'),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: () async {
-                        try {
-                          await Supabase.instance.client.auth.signUp(
-                            email: _emailCtrl.text.trim(),
-                            password: _passwordCtrl.text,
-                          );
-                          if (mounted) setState(() => _statusMessage = 'OTP sent to email.');
-                        } catch (e) {
-                          if (mounted) setState(() => _statusMessage = 'Sign-up error: $e');
-                        }
-                      },
-                      child: const Text('Sign Up (OTP)'),
-                    ),
-                  ],
-                ),
-              ],
+              const Text(
+                'All tasks, notes, settings, and wallpaper paths are stored locally on this PC '
+                'using encrypted SQLite and Windows Credential Manager. No cloud account or sync server is used.',
+                style: TextStyle(fontSize: 12, color: OrbitTokens.textSecondary),
+              ),
               if (_statusMessage != null) ...[
                 const SizedBox(height: 10),
                 Text(_statusMessage!, style: const TextStyle(fontSize: 12, color: OrbitTokens.accentPrimary)),

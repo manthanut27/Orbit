@@ -35,11 +35,10 @@ class WallpaperValidationResult {
       : this._(isValid: false, errorMessage: message);
 }
 
-/// Validates user-selected local live wallpaper media strictly before playback
-/// (path traversal, executable rejection, allowlisted format, magic bytes, 50 MiB cap).
+/// Validates user-selected local wallpaper media strictly before playback
+/// (path traversal, executable rejection, allowlisted format, magic bytes).
+/// No file-size limit is imposed for local storage playback.
 class WallpaperMediaValidator {
-  static const int maxBytes = 50 * 1024 * 1024; // 50 MiB
-
   static const Set<String> allowedVideoExtensions = {'.mp4', '.webm'};
   static const Set<String> allowedImageExtensions = {
     '.png',
@@ -99,15 +98,8 @@ class WallpaperMediaValidator {
       );
     }
 
-    if (sizeBytes != null) {
-      if (sizeBytes < 0) {
-        return const WallpaperValidationResult.invalid('Invalid wallpaper file size.');
-      }
-      if (sizeBytes > maxBytes) {
-        return const WallpaperValidationResult.invalid(
-          'Wallpaper exceeds the 50 MiB limit.',
-        );
-      }
+    if (sizeBytes != null && sizeBytes < 0) {
+      return const WallpaperValidationResult.invalid('Invalid wallpaper file size.');
     }
 
     if (headerBytes != null && !_matchesMagicBytes(ext, headerBytes)) {

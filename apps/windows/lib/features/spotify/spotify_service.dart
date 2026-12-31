@@ -108,6 +108,70 @@ class SpotifyApiClient {
 
   SpotifyApiClient({http.Client? httpClient}) : _http = httpClient ?? http.Client();
 
+  /// Exchanges a PKCE authorization code for an access + refresh token pair.
+  Future<SpotifyApiResult<SpotifyTokenRefreshResult>> exchangeCodeForToken({
+    required String clientId,
+    required String code,
+    required String codeVerifier,
+    required String redirectUri,
+  }) async {
+    try {
+      final response = await _http
+          .post(
+            Uri.parse(_tokenUrl),
+            headers: const {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'Accept': 'application/json',
+            },
+            body: {
+              'grant_type': 'authorization_code',
+              'code': code.trim(),
+              'redirect_uri': redirectUri,
+              'client_id': clientId.trim(),
+              'code_verifier': codeVerifier,
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return SpotifyApiResult(
+          status: SpotifyApiStatus.error,
+          message: 'Spotify token exchange failed (HTTP ${response.statusCode}).',
+        );
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) {
+        return const SpotifyApiResult(
+          status: SpotifyApiStatus.error,
+          message: 'Unexpected Spotify token response.',
+        );
+      }
+      final newAccess = (decoded['access_token'] as String?)?.trim() ?? '';
+      if (newAccess.isEmpty) {
+        return const SpotifyApiResult(
+          status: SpotifyApiStatus.error,
+          message: 'Spotify did not return an access token.',
+        );
+      }
+      final newRefresh = (decoded['refresh_token'] as String?)?.trim();
+      final expiresIn = (decoded['expires_in'] as num?)?.toInt() ?? 3600;
+      return SpotifyApiResult(
+        status: SpotifyApiStatus.ok,
+        data: SpotifyTokenRefreshResult(
+          accessToken: newAccess,
+          refreshToken: newRefresh,
+          expiresIn: expiresIn,
+        ),
+      );
+    } catch (_) {
+      return const SpotifyApiResult(
+        status: SpotifyApiStatus.error,
+        message: 'Could not reach Spotify to complete sign-in.',
+      );
+    }
+  }
+
   /// Refreshes an expired Spotify PKCE access token without a client secret.
   Future<SpotifyApiResult<SpotifyTokenRefreshResult>> refreshAccessToken({
     required String clientId,

@@ -140,6 +140,20 @@ typedef TranscribeWavFn = Future<String> Function(
   String model,
 });
 
+/// Zeroes a transient byte buffer in place when mutable.
+///
+/// Flutter's `MethodChannel` decodes native byte arrays into unmodifiable
+/// `Uint8List` views (`_UnmodifiableUint8ArrayView`), where `fillRange` throws
+/// `UnsupportedError`. Safely ignore unmodifiable views so callers never crash.
+void zeroBytesSafely(Uint8List? bytes) {
+  if (bytes == null || bytes.isEmpty) return;
+  try {
+    bytes.fillRange(0, bytes.length, 0);
+  } on UnsupportedError {
+    // Platform-channel byte view is read-only; dropping the reference frees it.
+  }
+}
+
 /// Coordinates in-memory Win32 microphone capture and client-side Gemini STT.
 ///
 /// Audio bytes are kept strictly transient inside [stopAndTranscribe] and never
@@ -152,6 +166,8 @@ class VoiceController extends ChangeNotifier {
   String _transcript = '';
   String? _errorMessage;
   int? _lastDurationMs;
+  bool _disposed = false;
+  bool _cancelling = false;
 
   VoiceController({
     AudioCaptureClient? captureClient,
@@ -160,6 +176,18 @@ class VoiceController extends ChangeNotifier {
   })  : _captureClient = captureClient ?? const MethodChannelAudioCaptureClient(),
         _transcribeWav = transcribeWav ??
             (audioService ?? GeminiAudioService()).transcribeWav;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
 
   VoiceControlUiState get state => _state;
   String get transcript => _transcript;
@@ -179,26 +207,26 @@ class VoiceController extends ChangeNotifier {
     switch (result.status) {
       case AudioCaptureStatus.ok:
         _state = VoiceControlUiState.listening;
-        notifyListeners();
+        _safeNotify();
         return true;
       case AudioCaptureStatus.micUnavailable:
         _state = VoiceControlUiState.micUnavailable;
         _errorMessage =
             result.message ?? 'No microphone device is available.';
-        notifyListeners();
+        _safeNotify();
         return false;
       case AudioCaptureStatus.permissionDenied:
         _state = VoiceControlUiState.permissionDenied;
         _errorMessage = result.message ??
             'Microphone permission denied. Enable access in Windows Privacy settings.';
-        notifyListeners();
+        _safeNotify();
         return false;
       case AudioCaptureStatus.empty:
       case AudioCaptureStatus.error:
         _state = VoiceControlUiState.error;
         _errorMessage =
             result.message ?? 'Could not start microphone capture.';
-        notifyListeners();
+        _safeNotify();
         return false;
     }
   }
@@ -207,32 +235,36 @@ class VoiceController extends ChangeNotifier {
     required String apiKey,
     String model = GeminiAudioService.defaultModel,
   }) async {
-    if (_state != VoiceControlUiState.listening) return;
+    if (_state != VoiceControlUiState.listening || _disposed) return;
 
     final capture = await _captureClient.stopCapture();
+    if (_disposed) {
+      zeroBytesSafely(capture.wavBytes);
+      return;
+    }
     switch (capture.status) {
       case AudioCaptureStatus.micUnavailable:
         _state = VoiceControlUiState.micUnavailable;
         _errorMessage =
             capture.message ?? 'No microphone device is available.';
-        notifyListeners();
+        _safeNotify();
         return;
       case AudioCaptureStatus.permissionDenied:
         _state = VoiceControlUiState.permissionDenied;
         _errorMessage = capture.message ??
             'Microphone permission denied. Enable access in Windows Privacy settings.';
-        notifyListeners();
+        _safeNotify();
         return;
       case AudioCaptureStatus.empty:
         _state = VoiceControlUiState.idle;
         _errorMessage = capture.message ?? 'No audio was captured.';
-        notifyListeners();
+        _safeNotify();
         return;
       case AudioCaptureStatus.error:
         _state = VoiceControlUiState.error;
         _errorMessage =
             capture.message ?? 'Microphone capture failed. Please retry.';
-        notifyListeners();
+        _safeNotify();
         return;
       case AudioCaptureStatus.ok:
         break;
@@ -243,13 +275,13 @@ class VoiceController extends ChangeNotifier {
     if (wavBytes == null || wavBytes.length <= 44) {
       _state = VoiceControlUiState.idle;
       _errorMessage = 'No audio was captured.';
-      notifyListeners();
+      _safeNotify();
       return;
     }
 
     _state = VoiceControlUiState.transcribing;
     _errorMessage = null;
-    notifyListeners();
+    _safeNotify();
 
     try {
       final text = await _transcribeWav(
@@ -257,32 +289,40 @@ class VoiceController extends ChangeNotifier {
         apiKey: apiKey,
         model: model,
       );
+      if (_disposed) return;
       _transcript = text.trim();
       _state = VoiceControlUiState.review;
       _errorMessage = null;
     } catch (e) {
+      if (_disposed) return;
       _state = VoiceControlUiState.error;
       _errorMessage = redactApiKey(e.toString(), knownKey: apiKey);
     } finally {
-      // Zero and release transient audio buffer reference immediately.
-      wavBytes.fillRange(0, wavBytes.length, 0);
+      // Zero mutable transient audio buffer safely and release reference immediately.
+      zeroBytesSafely(wavBytes);
       wavBytes = null;
-      notifyListeners();
+      _safeNotify();
     }
   }
 
   Future<void> cancel() async {
-    await _captureClient.cancelCapture();
-    _state = VoiceControlUiState.idle;
-    _transcript = '';
-    _errorMessage = null;
-    _lastDurationMs = null;
-    notifyListeners();
+    if (_cancelling) return;
+    _cancelling = true;
+    try {
+      await _captureClient.cancelCapture();
+      _state = VoiceControlUiState.idle;
+      _transcript = '';
+      _errorMessage = null;
+      _lastDurationMs = null;
+      _safeNotify();
+    } finally {
+      _cancelling = false;
+    }
   }
 
   void updateTranscript(String value) {
     _transcript = value;
-    notifyListeners();
+    _safeNotify();
   }
 
   void reset() {
@@ -290,6 +330,6 @@ class VoiceController extends ChangeNotifier {
     _transcript = '';
     _errorMessage = null;
     _lastDurationMs = null;
-    notifyListeners();
+    _safeNotify();
   }
 }

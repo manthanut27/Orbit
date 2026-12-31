@@ -2,13 +2,13 @@
 	"artifacts" : 
 	[
 		{
-			"path" : "plugins/app_links/Release/app_links_plugin.dll"
+			"path" : "plugins/app_links/Debug/app_links_plugin.dll"
 		},
 		{
-			"path" : "plugins/app_links/Release/app_links_plugin.lib"
+			"path" : "plugins/app_links/Debug/app_links_plugin.lib"
 		},
 		{
-			"path" : "plugins/app_links/Release/app_links_plugin.pdb"
+			"path" : "plugins/app_links/Debug/app_links_plugin.pdb"
 		}
 	],
 	"backtrace" : 1,
@@ -99,6 +99,12 @@
 			{
 				"command" : 5,
 				"file" : 2,
+				"line" : 45,
+				"parent" : 6
+			},
+			{
+				"command" : 5,
+				"file" : 2,
 				"line" : 44,
 				"parent" : 6
 			},
@@ -132,7 +138,7 @@
 			"compileCommandFragments" : 
 			[
 				{
-					"fragment" : "/DWIN32 /D_WINDOWS /W3 /GR /EHsc /MD /O2 /Ob2 /DNDEBUG -std:c++17"
+					"fragment" : "/DWIN32 /D_WINDOWS /W3 /GR /EHsc /MDd /Zi /Ob0 /Od /RTC1 -std:c++17"
 				},
 				{
 					"backtrace" : 7,
@@ -163,6 +169,10 @@
 				},
 				{
 					"backtrace" : 12,
+					"define" : "_DEBUG"
+				},
+				{
+					"backtrace" : 13,
 					"define" : "_HAS_EXCEPTIONS=0"
 				},
 				{
@@ -189,7 +199,7 @@
 			{
 				"backtraces" : 
 				[
-					13
+					14
 				],
 				"standard" : "17"
 			},
@@ -203,12 +213,12 @@
 	"dependencies" : 
 	[
 		{
-			"backtrace" : 2,
-			"id" : "flutter_wrapper_plugin::@2bb09fbb03a373b2cb34"
-		},
-		{
 			"backtrace" : 5,
 			"id" : "flutter_assemble::@2bb09fbb03a373b2cb34"
+		},
+		{
+			"backtrace" : 2,
+			"id" : "flutter_wrapper_plugin::@2bb09fbb03a373b2cb34"
 		},
 		{
 			"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df"
@@ -220,12 +230,12 @@
 		"commandFragments" : 
 		[
 			{
-				"fragment" : "/machine:x64 /INCREMENTAL:NO",
+				"fragment" : "/machine:x64 /debug /INCREMENTAL",
 				"role" : "flags"
 			},
 			{
 				"backtrace" : 2,
-				"fragment" : "..\\..\\flutter\\Release\\flutter_wrapper_plugin.lib",
+				"fragment" : "..\\..\\flutter\\Debug\\flutter_wrapper_plugin.lib",
 				"role" : "libraries"
 			},
 			{

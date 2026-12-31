@@ -2,13 +2,13 @@
 	"artifacts" : 
 	[
 		{
-			"path" : "plugins/url_launcher_windows/Debug/url_launcher_windows_plugin.dll"
+			"path" : "plugins/app_links/Profile/app_links_plugin.dll"
 		},
 		{
-			"path" : "plugins/url_launcher_windows/Debug/url_launcher_windows_plugin.lib"
+			"path" : "plugins/app_links/Profile/app_links_plugin.lib"
 		},
 		{
-			"path" : "plugins/url_launcher_windows/Debug/url_launcher_windows_plugin.pdb"
+			"path" : "plugins/app_links/Profile/app_links_plugin.pdb"
 		}
 	],
 	"backtrace" : 1,
@@ -27,7 +27,7 @@
 		],
 		"files" : 
 		[
-			"flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows/CMakeLists.txt",
+			"flutter/ephemeral/.plugin_symlinks/app_links/windows/CMakeLists.txt",
 			"flutter/CMakeLists.txt",
 			"CMakeLists.txt"
 		],
@@ -39,13 +39,13 @@
 			{
 				"command" : 0,
 				"file" : 0,
-				"line" : 18,
+				"line" : 23,
 				"parent" : 0
 			},
 			{
 				"command" : 1,
 				"file" : 0,
-				"line" : 28,
+				"line" : 45,
 				"parent" : 0
 			},
 			{
@@ -66,7 +66,7 @@
 			{
 				"command" : 4,
 				"file" : 0,
-				"line" : 23,
+				"line" : 32,
 				"parent" : 0
 			},
 			{
@@ -84,7 +84,7 @@
 			{
 				"command" : 5,
 				"file" : 0,
-				"line" : 25,
+				"line" : 39,
 				"parent" : 0
 			},
 			{
@@ -95,12 +95,6 @@
 				"file" : 2,
 				"line" : 33,
 				"parent" : 10
-			},
-			{
-				"command" : 5,
-				"file" : 2,
-				"line" : 45,
-				"parent" : 6
 			},
 			{
 				"command" : 5,
@@ -138,7 +132,7 @@
 			"compileCommandFragments" : 
 			[
 				{
-					"fragment" : "/DWIN32 /D_WINDOWS /W3 /GR /EHsc /MDd /Zi /Ob0 /Od /RTC1 -std:c++17"
+					"fragment" : "/DWIN32 /D_WINDOWS /W3 /GR /EHsc /MD /O2 /Ob2 /DNDEBUG -std:c++17"
 				},
 				{
 					"backtrace" : 7,
@@ -169,10 +163,6 @@
 				},
 				{
 					"backtrace" : 12,
-					"define" : "_DEBUG"
-				},
-				{
-					"backtrace" : 13,
 					"define" : "_HAS_EXCEPTIONS=0"
 				},
 				{
@@ -180,7 +170,7 @@
 					"define" : "_UNICODE"
 				},
 				{
-					"define" : "url_launcher_windows_plugin_EXPORTS"
+					"define" : "app_links_plugin_EXPORTS"
 				}
 			],
 			"includes" : 
@@ -199,50 +189,43 @@
 			{
 				"backtraces" : 
 				[
-					14
+					13
 				],
 				"standard" : "17"
 			},
 			"sourceIndexes" : 
 			[
 				1,
-				2,
-				4,
-				6
+				2
 			]
 		}
 	],
 	"dependencies" : 
 	[
 		{
-			"backtrace" : 2,
-			"id" : "flutter_wrapper_plugin::@2bb09fbb03a373b2cb34"
-		},
-		{
 			"backtrace" : 5,
 			"id" : "flutter_assemble::@2bb09fbb03a373b2cb34"
+		},
+		{
+			"backtrace" : 2,
+			"id" : "flutter_wrapper_plugin::@2bb09fbb03a373b2cb34"
 		},
 		{
 			"id" : "ZERO_CHECK::@6890427a1f51a3e7e1df"
 		}
 	],
-	"id" : "url_launcher_windows_plugin::@82e8e937a0da8e6132e4",
+	"id" : "app_links_plugin::@a8b0f994486ec5bd9e7e",
 	"link" : 
 	{
 		"commandFragments" : 
 		[
 			{
-				"fragment" : "/machine:x64 /debug /INCREMENTAL",
+				"fragment" : "/machine:x64 /INCREMENTAL:NO",
 				"role" : "flags"
 			},
 			{
 				"backtrace" : 2,
-				"fragment" : "..\\..\\flutter\\Debug\\flutter_wrapper_plugin.lib",
-				"role" : "libraries"
-			},
-			{
-				"backtrace" : 2,
-				"fragment" : "shlwapi.lib",
+				"fragment" : "..\\..\\flutter\\Profile\\flutter_wrapper_plugin.lib",
 				"role" : "libraries"
 			},
 			{
@@ -266,18 +249,14 @@
 		{
 			"backtrace" : 2,
 			"id" : "flutter_wrapper_plugin::@2bb09fbb03a373b2cb34"
-		},
-		{
-			"backtrace" : 2,
-			"fragment" : "shlwapi.lib"
 		}
 	],
-	"name" : "url_launcher_windows_plugin",
-	"nameOnDisk" : "url_launcher_windows_plugin.dll",
+	"name" : "app_links_plugin",
+	"nameOnDisk" : "app_links_plugin.dll",
 	"paths" : 
 	{
-		"build" : "plugins/url_launcher_windows",
-		"source" : "flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows"
+		"build" : "plugins/app_links",
+		"source" : "flutter/ephemeral/.plugin_symlinks/app_links/windows"
 	},
 	"sourceGroups" : 
 	[
@@ -286,9 +265,7 @@
 			"sourceIndexes" : 
 			[
 				0,
-				3,
-				5,
-				7
+				3
 			]
 		},
 		{
@@ -296,9 +273,7 @@
 			"sourceIndexes" : 
 			[
 				1,
-				2,
-				4,
-				6
+				2
 			]
 		}
 	],
@@ -306,46 +281,24 @@
 	[
 		{
 			"backtrace" : 1,
-			"path" : "flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows/include/url_launcher_windows/url_launcher_windows.h",
+			"path" : "flutter/ephemeral/.plugin_symlinks/app_links/windows/include/app_links/app_links_plugin_c_api.h",
 			"sourceGroupIndex" : 0
 		},
 		{
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
-			"path" : "flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows/url_launcher_windows.cpp",
+			"path" : "flutter/ephemeral/.plugin_symlinks/app_links/windows/app_links_plugin_c_api.cpp",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 1,
 			"compileGroupIndex" : 0,
-			"path" : "flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows/messages.g.cpp",
+			"path" : "flutter/ephemeral/.plugin_symlinks/app_links/windows/app_links_plugin.cpp",
 			"sourceGroupIndex" : 1
 		},
 		{
 			"backtrace" : 1,
-			"path" : "flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows/messages.g.h",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows/system_apis.cpp",
-			"sourceGroupIndex" : 1
-		},
-		{
-			"backtrace" : 1,
-			"path" : "flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows/system_apis.h",
-			"sourceGroupIndex" : 0
-		},
-		{
-			"backtrace" : 1,
-			"compileGroupIndex" : 0,
-			"path" : "flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows/url_launcher_plugin.cpp",
-			"sourceGroupIndex" : 1
-		},
-		{
-			"backtrace" : 1,
-			"path" : "flutter/ephemeral/.plugin_symlinks/url_launcher_windows/windows/url_launcher_plugin.h",
+			"path" : "flutter/ephemeral/.plugin_symlinks/app_links/windows/app_links_plugin.h",
 			"sourceGroupIndex" : 0
 		}
 	],

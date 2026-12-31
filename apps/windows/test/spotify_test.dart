@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orbit_windows/app/orbit_providers.dart';
 import 'package:orbit_windows/core/security/secure_storage_service.dart';
+import 'package:orbit_windows/features/spotify/spotify_pkce_auth.dart';
 import 'package:orbit_windows/features/spotify/spotify_service.dart';
 import 'package:orbit_windows/features/spotify/spotify_widget.dart';
 import 'package:orbit_windows/platform/windows/mock_windows_native_bridge.dart';
@@ -147,6 +148,72 @@ void main() {
         refreshToken: 'revoked',
       );
       expect(revoked.status, SpotifyApiStatus.unauthorized);
+    });
+
+    test('computes RFC 7636 S256 PKCE code challenge verbatim', () {
+      const verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+      expect(
+        SpotifyPkceSession.computeCodeChallengeS256(verifier),
+        'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+      );
+    });
+
+    test('buildAuthorizeUri uses S256 loopback callback without client_secret', () {
+      final uri = SpotifyPkceSession.buildAuthorizeUri(
+        clientId: 'my_client_id',
+        codeChallenge: 'challenge_abc',
+        state: 'state_xyz',
+      );
+      expect(uri.host, 'accounts.spotify.com');
+      expect(uri.path, '/authorize');
+      expect(uri.queryParameters['client_id'], 'my_client_id');
+      expect(uri.queryParameters['code_challenge_method'], 'S256');
+      expect(uri.queryParameters['code_challenge'], 'challenge_abc');
+      expect(uri.queryParameters['state'], 'state_xyz');
+      expect(uri.queryParameters['redirect_uri'], SpotifyPkceSession.redirectUri);
+      expect(uri.queryParameters.containsKey('client_secret'), isFalse);
+    });
+
+    test('exchangeCodeForToken sends code_verifier and no client_secret', () async {
+      late String capturedBody;
+      final client = SpotifyApiClient(
+        httpClient: MockClient((req) async {
+          capturedBody = req.body;
+          return http.Response(
+            jsonEncode({
+              'access_token': 'pkce_access',
+              'refresh_token': 'pkce_refresh',
+              'expires_in': 3600,
+            }),
+            200,
+          );
+        }),
+      );
+
+      final res = await client.exchangeCodeForToken(
+        clientId: 'cid',
+        code: 'auth_code',
+        codeVerifier: 'verifier_123',
+        redirectUri: SpotifyPkceSession.redirectUri,
+      );
+      expect(res.status, SpotifyApiStatus.ok);
+      expect(res.data?.accessToken, 'pkce_access');
+      expect(res.data?.refreshToken, 'pkce_refresh');
+      expect(capturedBody, contains('grant_type=authorization_code'));
+      expect(capturedBody, contains('code_verifier=verifier_123'));
+      expect(capturedBody, isNot(contains('client_secret')));
+    });
+
+    test('deleteSpotifyAccessToken preserves saved client_id', () async {
+      final storage = InMemorySecureStorageService();
+      await storage.setSpotifyClientId('cid_once');
+      await storage.setSpotifyAccessToken('tok_1');
+      await storage.setSpotifyRefreshToken('ref_1');
+
+      await storage.deleteSpotifyAccessToken();
+      expect(await storage.getSpotifyAccessToken(), isNull);
+      expect(await storage.getSpotifyRefreshToken(), isNull);
+      expect(await storage.getSpotifyClientId(), 'cid_once');
     });
   });
 

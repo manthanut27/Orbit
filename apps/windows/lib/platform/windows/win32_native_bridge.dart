@@ -359,8 +359,16 @@ class Win32NativeBridge implements WindowsNativeBridge {
   bool _initialized = false;
   Window? _window;
 
+  static const MethodChannel _hotkeyChannel = MethodChannel('orbit/hotkeys');
+  static const int _modAlt = 0x0001;
+  static const int _modControl = 0x0002;
+  static const int _modShift = 0x0004;
+  static const int _modWin = 0x0008;
+
   /// Tracks registered shortcuts in-process for collision detection.
   final Map<String, String> _registeredHotkeys = {};
+  final Map<String, int> _hotkeyNativeIds = {};
+  int _nextHotkeyId = 1;
 
   static const _runKeyPath = r'Software\Microsoft\Windows\CurrentVersion\Run';
   static const _appRegName = 'OrbitCompanion';
@@ -947,6 +955,96 @@ class Win32NativeBridge implements WindowsNativeBridge {
     return NativeCapabilityStatus.unavailable;
   }
 
+  ({int modifiers, int vkCode})? _parseHotkeyChord(String shortcut) {
+    final parts = shortcut
+        .toLowerCase()
+        .split('+')
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return null;
+
+    var modifiers = 0;
+    int? vkCode;
+
+    for (final part in parts) {
+      switch (part) {
+        case 'ctrl':
+        case 'control':
+          modifiers |= _modControl;
+        case 'alt':
+          modifiers |= _modAlt;
+        case 'shift':
+          modifiers |= _modShift;
+        case 'win':
+        case 'windows':
+        case 'meta':
+        case 'super':
+          modifiers |= _modWin;
+        default:
+          if (vkCode != null) return null;
+          final parsed = _parseVirtualKey(part);
+          if (parsed == null) return null;
+          vkCode = parsed;
+      }
+    }
+
+    if (vkCode == null) return null;
+    return (modifiers: modifiers, vkCode: vkCode);
+  }
+
+  int? _parseVirtualKey(String key) {
+    if (key.length == 1) {
+      final code = key.codeUnitAt(0);
+      if (code >= 0x61 && code <= 0x7A) {
+        // a-z -> VK_A..VK_Z (0x41..0x5A)
+        return code - 32;
+      }
+      if (code >= 0x30 && code <= 0x39) {
+        // 0-9 -> VK_0..VK_9 (0x30..0x39)
+        return code;
+      }
+    }
+    if (key.startsWith('f') && key.length <= 3) {
+      final fn = int.tryParse(key.substring(1));
+      if (fn != null && fn >= 1 && fn <= 24) {
+        return 0x70 + (fn - 1);
+      }
+    }
+    return switch (key) {
+      'space' => 0x20,
+      'tab' => 0x09,
+      'enter' || 'return' => 0x0D,
+      'esc' || 'escape' => 0x1B,
+      'backspace' => 0x08,
+      'delete' || 'del' => 0x2E,
+      'insert' || 'ins' => 0x2D,
+      'home' => 0x24,
+      'end' => 0x23,
+      'pageup' || 'pgup' => 0x21,
+      'pagedown' || 'pgdn' => 0x22,
+      'up' => 0x26,
+      'down' => 0x28,
+      'left' => 0x25,
+      'right' => 0x27,
+      'capslock' => 0x14,
+      'printscreen' => 0x2C,
+      'pause' => 0x13,
+      '-' || 'minus' => 0xBD,
+      '=' || 'equal' || 'equals' => 0xBB,
+      ',' || 'comma' => 0xBC,
+      '.' || 'period' => 0xBE,
+      '/' || 'slash' => 0xBF,
+      ';' || 'semicolon' => 0xBA,
+      "'" || 'quote' => 0xDE,
+      '`' || 'backtick' || 'grave' => 0xC0,
+      '[' || 'bracketleft' => 0xDB,
+      ']' || 'bracketright' => 0xDD,
+      r'\' || 'backslash' => 0xDC,
+      _ => null,
+    };
+  }
+
   @override
   Future<HotkeyRegistrationResult> registerGlobalHotkey({
     required String id,
@@ -980,19 +1078,105 @@ class Win32NativeBridge implements WindowsNativeBridge {
         );
       }
     }
-    // OS-level RegisterHotKey hook requires a dedicated native WndProc message pump;
-    // return unavailable rather than fabricating active system-wide registration.
-    return HotkeyRegistrationResult(
-      id: id,
-      shortcut: trimmed,
-      status: HotkeyStatus.unavailable,
-      message: 'Native global hotkey message hook is not yet attached.',
-    );
+
+    final parsed = _parseHotkeyChord(trimmed);
+    if (parsed == null) {
+      return HotkeyRegistrationResult(
+        id: id,
+        shortcut: trimmed,
+        status: HotkeyStatus.invalid,
+        message: 'Unsupported or malformed hotkey chord: "$trimmed".',
+      );
+    }
+
+    final nativeId = _hotkeyNativeIds[id] ?? _nextHotkeyId++;
+    try {
+      final res = await _hotkeyChannel.invokeMapMethod<Object?, Object?>(
+        'registerHotkey',
+        {
+          'id': nativeId,
+          'modifiers': parsed.modifiers,
+          'vkCode': parsed.vkCode,
+        },
+      );
+      final status = res?['status'] as String?;
+      final errorCode = res?['errorCode'];
+      if (status == 'registered') {
+        _hotkeyNativeIds[id] = nativeId;
+        _registeredHotkeys[id] = normalized;
+        return HotkeyRegistrationResult(
+          id: id,
+          shortcut: trimmed,
+          status: HotkeyStatus.registered,
+        );
+      }
+      if (status == 'conflict') {
+        return HotkeyRegistrationResult(
+          id: id,
+          shortcut: trimmed,
+          status: HotkeyStatus.conflict,
+          message: 'Shortcut is already registered by another application.',
+        );
+      }
+      return HotkeyRegistrationResult(
+        id: id,
+        shortcut: trimmed,
+        status: HotkeyStatus.error,
+        message: errorCode == null
+            ? 'Failed to register global hotkey.'
+            : 'Failed to register global hotkey (error $errorCode).',
+      );
+    } on MissingPluginException {
+      return HotkeyRegistrationResult(
+        id: id,
+        shortcut: trimmed,
+        status: HotkeyStatus.unavailable,
+        message: 'Native global hotkey bridge is unavailable on this build.',
+      );
+    } on PlatformException catch (e) {
+      return HotkeyRegistrationResult(
+        id: id,
+        shortcut: trimmed,
+        status: HotkeyStatus.error,
+        message: e.message ?? 'Failed to register global hotkey.',
+      );
+    } catch (_) {
+      return HotkeyRegistrationResult(
+        id: id,
+        shortcut: trimmed,
+        status: HotkeyStatus.error,
+        message: 'Failed to register global hotkey.',
+      );
+    }
   }
 
   @override
   Future<bool> unregisterGlobalHotkey(String id) async {
-    return _registeredHotkeys.remove(id) != null;
+    final nativeId = _hotkeyNativeIds[id];
+    if (nativeId == null) {
+      return _registeredHotkeys.remove(id) != null;
+    }
+    try {
+      final res = await _hotkeyChannel.invokeMethod<bool>(
+        'unregisterHotkey',
+        {'id': nativeId},
+      );
+      _hotkeyNativeIds.remove(id);
+      _registeredHotkeys.remove(id);
+      return res ?? true;
+    } on MissingPluginException {
+      _hotkeyNativeIds.remove(id);
+      _registeredHotkeys.remove(id);
+      return false;
+    } on PlatformException {
+      _hotkeyNativeIds.remove(id);
+      _registeredHotkeys.remove(id);
+      return false;
+    } catch (_) {
+      _hotkeyNativeIds.remove(id);
+      _registeredHotkeys.remove(id);
+      return false;
+    }
   }
 
   @override
@@ -1135,10 +1319,14 @@ class Win32NativeBridge implements WindowsNativeBridge {
           .invokeMapMethod<Object?, Object?>('stopCapture');
       final status = res?['status'] as String?;
       final message = res?['message'] as String?;
-      // Zero transient audio bytes if returned on this path; never retain or log.
+      // Zero mutable transient audio bytes if returned; platform views may be read-only.
       final rawBytes = res?['wavBytes'];
-      if (rawBytes is Uint8List) {
-        rawBytes.fillRange(0, rawBytes.length, 0);
+      if (rawBytes is Uint8List && rawBytes.isNotEmpty) {
+        try {
+          rawBytes.fillRange(0, rawBytes.length, 0);
+        } on UnsupportedError {
+          // MethodChannel returned an unmodifiable byte view; drop reference safely.
+        }
       }
       return switch (status) {
         'ok' => VoiceCaptureResult(
@@ -1221,7 +1409,13 @@ class Win32NativeBridge implements WindowsNativeBridge {
         try {
           final statusDir = Directory(p.join(localAppData, 'Orbit', 'status'));
           if (!statusDir.existsSync()) {
-            statusDir.createSync(recursive: true);
+            return DetectedIdeStatus(
+              source: source,
+              isRunning: isRunning,
+              state: state,
+              label: label,
+              updatedAt: updatedAt,
+            );
           }
           final statusFile = File(p.join(statusDir.path, '$source.json'));
           if (statusFile.existsSync() && statusFile.lengthSync() <= 8192) {
@@ -1230,8 +1424,13 @@ class Win32NativeBridge implements WindowsNativeBridge {
               final rawState = decoded['state'] as String?;
               final rawUpdated = decoded['updated_at'] as String?;
               final parsedTime = rawUpdated == null ? null : DateTime.tryParse(rawUpdated);
-              final parsedState = switch (rawState) {
+              final parsedState = switch (rawState?.trim().toLowerCase()) {
                 'working' => AgenticTaskState.working,
+                'awaiting_approval' ||
+                'needs_input' ||
+                'approval' ||
+                'paused' =>
+                  AgenticTaskState.awaitingApproval,
                 'done' => AgenticTaskState.done,
                 'idle' => AgenticTaskState.idle,
                 'error' => AgenticTaskState.error,

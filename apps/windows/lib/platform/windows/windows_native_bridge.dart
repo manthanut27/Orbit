@@ -69,7 +69,7 @@ enum MicCaptureState {
   error,
 }
 
-enum AgenticTaskState { working, idle, done, error, unknown }
+enum AgenticTaskState { working, awaitingApproval, idle, done, error, unknown }
 
 class SystemMetricsSnapshot {
   final double? cpuPercent;

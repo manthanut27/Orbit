@@ -38,6 +38,7 @@ class AgenticWorkflow {
 OrbitStatusTone toneForAgenticState(AgenticTaskState state) {
   return switch (state) {
     AgenticTaskState.working => OrbitStatusTone.working,
+    AgenticTaskState.awaitingApproval => OrbitStatusTone.awaitingApproval,
     AgenticTaskState.idle => OrbitStatusTone.idle,
     AgenticTaskState.done => OrbitStatusTone.done,
     AgenticTaskState.error => OrbitStatusTone.error,

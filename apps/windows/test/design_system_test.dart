@@ -7,12 +7,14 @@ import 'package:orbit_windows/core/theme/orbit_tokens.dart';
 import 'package:orbit_windows/features/dashboard/widget_frame.dart';
 
 void main() {
-  group('OrbitTokens (Dark Obsidian Glass)', () {
-    test('defines obsidian neutrals, slate-blue accent, and tabular figures', () {
-      expect(OrbitTokens.bgCanvas, const Color(0xFF090B0F));
-      expect(OrbitTokens.bgElevated, const Color(0xFF0F131A));
-      expect(OrbitTokens.accentPrimary, const Color(0xFF60A5FA));
-      expect(OrbitTokens.accentBright, const Color(0xFF38BDF8));
+  group('OrbitTokens (Orbit Island Pitch-Black)', () {
+    test('defines pitch-black surface, Apple dark-mode blue accent, and tabular figures', () {
+      expect(OrbitTokens.bgCanvas, const Color(0xFF000000));
+      expect(OrbitTokens.bgSurface, const Color(0xFF000000));
+      expect(OrbitTokens.accentPrimary, const Color(0xFF0A84FF));
+      expect(OrbitTokens.ledgeOrange, const Color(0xFFFF9F0A));
+      expect(OrbitTokens.ledgeGreen, const Color(0xFF30D158));
+      expect(OrbitTokens.ledgeRed, const Color(0xFFFF453A));
 
       final mono = OrbitTokens.tabularStyle(fontSize: 14);
       expect(mono.fontFamily, OrbitTokens.fontMono);
@@ -40,6 +42,8 @@ void main() {
         const MaterialApp(
           home: Scaffold(
             body: OrbitGlassSurface(
+              useBlur: true,
+              pitchBlack: false,
               onBattery: false,
               lowBattery: false,
               highContrast: false,
@@ -54,6 +58,8 @@ void main() {
         const MaterialApp(
           home: Scaffold(
             body: OrbitGlassSurface(
+              useBlur: true,
+              pitchBlack: false,
               onBattery: true,
               child: Text('Battery'),
             ),
@@ -66,6 +72,8 @@ void main() {
         const MaterialApp(
           home: Scaffold(
             body: OrbitGlassSurface(
+              useBlur: true,
+              pitchBlack: false,
               lowBattery: true,
               child: Text('Low Battery'),
             ),
@@ -78,6 +86,8 @@ void main() {
         const MaterialApp(
           home: Scaffold(
             body: OrbitGlassSurface(
+              useBlur: true,
+              pitchBlack: false,
               highContrast: true,
               child: Text('High Contrast'),
             ),

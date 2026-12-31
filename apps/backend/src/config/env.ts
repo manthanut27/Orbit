@@ -14,6 +14,7 @@ const envSchema = z.object({
   SUPABASE_ANON_KEY: z.string().min(1, 'SUPABASE_ANON_KEY is required'),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional().default(''),
   SUPABASE_STORAGE_BUCKET: z.string().min(1).default('user-files'),
+  WALLPAPER_STORAGE_BUCKET: z.string().min(1).default('orbit-wallpapers'),
 
   SEARCH_PROVIDER: z.enum(['disabled', 'brave', 'tavily', 'serper']).default('disabled'),
   SEARCH_API_KEY: z.string().optional().default(''),

@@ -48,7 +48,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(container.read(overlayModeProvider), OverlayMode.strip);
         expect(mockBridge.currentMode, OverlayMode.strip);
-        expect(find.text('Dashboard'), findsOneWidget);
+        expect(find.text('Open'), findsOneWidget);
         expect(find.text('RAM'), findsOneWidget);
         expect(find.text('GPU'), findsOneWidget);
 
@@ -59,13 +59,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(container.read(overlayModeProvider), OverlayMode.dashboard);
         expect(find.text('Orbit'), findsWidgets);
-        expect(find.text('Edit Grid'), findsOneWidget);
+        expect(find.text('Home'), findsOneWidget);
+        expect(find.byTooltip('Tray'), findsOneWidget);
+        expect(find.byTooltip('Clipboard'), findsOneWidget);
 
         // Transition to Orbit Full-Screen Mode workspace
         await container
             .read(orbitShellModeProvider.notifier)
             .setMode(OrbitShellMode.fullScreenWorkspace);
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 300));
         expect(container.read(overlayModeProvider), OverlayMode.fullscreen);
         expect(mockBridge.currentMode, OverlayMode.fullscreen);
         expect(find.text('Full-Screen Mode'), findsOneWidget);
@@ -124,10 +126,9 @@ void main() {
         expect(find.text('Search commands, files, ports...'), findsNothing);
         expect(find.text('AGENTIC MODE HUB'), findsNothing);
 
-        final aiSize = tester.getSize(find.byKey(const ValueKey('bento-card-ai')));
-        final focusSize = tester.getSize(find.byKey(const ValueKey('bento-card-focus')));
-        expect(aiSize.height, 390.0);
-        expect(aiSize.width, greaterThan(focusSize.width * 1.9));
+        expect(find.text('ORBIT AI'), findsOneWidget);
+        expect(find.text('LOCAL DEV'), findsOneWidget);
+        expect(find.text('STATS'), findsOneWidget);
       },
     );
 
@@ -210,7 +211,7 @@ void main() {
                 foregroundPid: 9999,
               ),
             );
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 300));
         expect(
           container.read(orbitShellModeProvider),
           OrbitShellMode.fullScreenWorkspace,

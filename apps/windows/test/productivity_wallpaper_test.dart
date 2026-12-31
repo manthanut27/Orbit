@@ -16,7 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('WallpaperMediaValidator', () {
-    test('rejects executables, path traversal, null bytes, oversized files, and bad magic bytes', () {
+    test('rejects executables, path traversal, null bytes, and bad magic bytes; allows large mp4', () {
       expect(
         WallpaperMediaValidator.validate(path: 'C:/media/evil.exe').isValid,
         isFalse,
@@ -36,9 +36,9 @@ void main() {
       expect(
         WallpaperMediaValidator.validate(
           path: 'C:/media/huge.mp4',
-          sizeBytes: WallpaperMediaValidator.maxBytes + 1,
+          sizeBytes: 250 * 1024 * 1024,
         ).isValid,
-        isFalse,
+        isTrue,
       );
       expect(
         WallpaperMediaValidator.validate(

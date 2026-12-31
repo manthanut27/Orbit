@@ -256,8 +256,8 @@ class _WallpaperPickerSheetState extends ConsumerState<WallpaperPickerSheet> {
           ),
           const SizedBox(height: 6),
           const Text(
-            'Choose a local image (.png, .jpg, .webp) or video (.mp4, .webm, max 50 MiB). '
-            'Files are validated locally with magic bytes before applying.',
+            'Choose any local image (.png, .jpg, .webp) or video (.mp4, .webm). '
+            'Stored locally with no file-size limit and validated with magic bytes.',
             style: TextStyle(fontSize: 12, color: OrbitTokens.textSecondary),
           ),
           const SizedBox(height: 12),

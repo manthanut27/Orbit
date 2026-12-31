@@ -2,7 +2,7 @@ import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'orbit_tokens.dart';
 
-/// Power and accessibility tier governing adaptive glass blur (design.md §4).
+/// Power and accessibility tier governing adaptive glass blur.
 enum OrbitGlassTier {
   acNormal,
   battery,
@@ -21,9 +21,11 @@ enum OrbitGlassTier {
       };
 }
 
-/// Reusable adaptive frosted glass container matching design.md §4:
-/// - AC normal: ClipRRect + BackdropFilter (sigma 16–24) + #161B24 @ 72% + 1px white@10% + top sheen.
-/// - Battery: low blur (sigma 6) + #0F131A @ 94%.
+/// Reusable Orbit Island surface container:
+/// - Default (pitch-black): pure `#000000`, zero GPU blur lag, no outline (unless explicitly given).
+/// - Optional Glass mode (`pitchBlack: false` or `useBlur: true`): `#0E0E10` translucent surface
+///   with subtle `0.5px white@7%` hairline border and adaptive BackdropFilter when `useBlur` is true.
+/// - Battery: low blur (sigma 6) when `useBlur` is true, or solid `#0E0E10`.
 /// - Low battery / High contrast: NO BackdropFilter, solid opaque surface + crisp border.
 ///
 /// Never animates blur sigma per frame.
@@ -32,6 +34,7 @@ class OrbitGlassSurface extends StatelessWidget {
   final double borderRadius;
   final double blurSigma;
   final bool useBlur;
+  final bool pitchBlack;
   final Color? fillColor;
   final Color? borderColor;
   final double borderWidth;
@@ -47,11 +50,12 @@ class OrbitGlassSurface extends StatelessWidget {
     required this.child,
     this.borderRadius = OrbitTokens.radiusMd,
     this.blurSigma = OrbitTokens.blurCard,
-    this.useBlur = true,
+    this.useBlur = false,
+    this.pitchBlack = true,
     this.fillColor,
     this.borderColor,
-    this.borderWidth = 1.0,
-    this.showTopSheen = true,
+    this.borderWidth = 0.5,
+    this.showTopSheen = false,
     this.onBattery = false,
     this.lowBattery = false,
     this.highContrast = false,
@@ -70,31 +74,45 @@ class OrbitGlassSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tier = resolveTier(context);
-    final effectiveSigma = useBlur ? tier.sigmaFor(blurSigma) : OrbitTokens.blurNone;
+    final effectiveSigma =
+        useBlur ? tier.sigmaFor(blurSigma) : OrbitTokens.blurNone;
     final radius = BorderRadius.circular(borderRadius);
 
     final Color resolvedFill = switch (tier) {
       OrbitGlassTier.acNormal => fillColor ??
-          (useBlur
-              ? OrbitTokens.bgSurfaceTint
-              : const Color(0xE812161E)),
-      OrbitGlassTier.battery => OrbitTokens.bgElevated.withValues(alpha: 0.96),
-      OrbitGlassTier.lowBattery => OrbitTokens.bgElevated,
+          (pitchBlack
+              ? OrbitTokens.ledgeBlack
+              : (useBlur
+                  ? OrbitTokens.ledgeGlassTint
+                  : OrbitTokens.ledgeGlassSurface)),
+      OrbitGlassTier.battery => fillColor ??
+          (pitchBlack
+              ? OrbitTokens.ledgeBlack
+              : OrbitTokens.ledgeGlassSurface.withValues(alpha: 0.94)),
+      OrbitGlassTier.lowBattery => fillColor ?? OrbitTokens.ledgeBlack,
       OrbitGlassTier.highContrast => Colors.black,
     };
 
-    final Color resolvedBorder = switch (tier) {
-      OrbitGlassTier.highContrast => Colors.white,
-      _ => borderColor ?? OrbitTokens.borderHairline,
+    final Border? resolvedBorder = switch (tier) {
+      OrbitGlassTier.highContrast => Border.all(
+          color: Colors.white,
+          width: 2.0,
+        ),
+      _ when borderColor != null => Border.all(
+          color: borderColor!,
+          width: borderWidth,
+        ),
+      _ when !pitchBlack => Border.all(
+          color: OrbitTokens.ledgeGlassOutline,
+          width: borderWidth,
+        ),
+      _ => null,
     };
-
-    final double resolvedBorderWidth =
-        tier == OrbitGlassTier.highContrast ? 2.0 : borderWidth;
 
     final innerContent = Stack(
       children: [
         if (padding != null) Padding(padding: padding!, child: child) else child,
-        if (showTopSheen && tier == OrbitGlassTier.acNormal)
+        if (showTopSheen && !pitchBlack && tier == OrbitGlassTier.acNormal)
           const Positioned(
             top: 0,
             left: 0,
@@ -121,7 +139,8 @@ class OrbitGlassSurface extends StatelessWidget {
       decoration: BoxDecoration(
         color: resolvedFill,
         borderRadius: radius,
-        border: Border.all(color: resolvedBorder, width: resolvedBorderWidth),
+        border: resolvedBorder,
+        boxShadow: pitchBlack ? null : boxShadow,
       ),
       child: innerContent,
     );
@@ -139,8 +158,6 @@ class OrbitGlassSurface extends StatelessWidget {
           : decorated,
     );
 
-    // Keep glass strictly clipped to its border radius so dark blur/shadow
-    // never bleeds outside rounded widget bounds on transparent Windows overlays.
     return clipped;
   }
 }

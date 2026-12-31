@@ -6,6 +6,7 @@ import '../../app/orbit_providers.dart';
 import '../../core/theme/orbit_tokens.dart';
 import '../../platform/windows/smtc_service.dart';
 import '../../platform/windows/windows_native_bridge.dart';
+import 'spotify_pkce_auth.dart';
 import 'spotify_service.dart';
 
 class SpotifyState {
@@ -59,14 +60,32 @@ class SpotifyNotifier extends Notifier<SpotifyState> {
   String? _refreshToken;
   String? _clientId;
   Timer? _pollTimer;
+  Timer? _refreshTimer;
+
+  String? get savedClientId => _clientId;
 
   @override
   SpotifyState build() {
     ref.onDispose(() {
       _pollTimer?.cancel();
+      _refreshTimer?.cancel();
     });
     Future.microtask(_loadStoredToken);
     return const SpotifyState();
+  }
+
+  void _scheduleProactiveRefresh(int expiresInSeconds) {
+    _refreshTimer?.cancel();
+    if (_refreshToken == null ||
+        _refreshToken!.isEmpty ||
+        _clientId == null ||
+        _clientId!.isEmpty) {
+      return;
+    }
+    final refreshIn = (expiresInSeconds - 300).clamp(60, 3600);
+    _refreshTimer = Timer(Duration(seconds: refreshIn), () async {
+      await _tryAutoRefresh();
+    });
   }
 
   void _startPolling() {
@@ -134,7 +153,55 @@ class SpotifyNotifier extends Notifier<SpotifyState> {
       _refreshToken = res.data!.refreshToken!;
       await storage.setSpotifyRefreshToken(_refreshToken!);
     }
+    _scheduleProactiveRefresh(res.data!.expiresIn);
     return true;
+  }
+
+  /// One-click Spotify Authorization Code Flow with PKCE (zero client secret).
+  /// Saves Client ID once in Windows Credential Manager and auto-refreshes tokens.
+  Future<void> signInWithPkce(String rawClientId) async {
+    final trimmedClientId = rawClientId.trim().isNotEmpty
+        ? rawClientId.trim()
+        : (_clientId ?? '');
+    if (trimmedClientId.isEmpty) {
+      state = state.copyWith(
+        errorMessage: 'Enter your Spotify Client ID once to sign in.',
+      );
+      return;
+    }
+
+    final storage = ref.read(secureStorageProvider);
+    await storage.setSpotifyClientId(trimmedClientId);
+    _clientId = trimmedClientId;
+
+    state = state.copyWith(
+      isLoading: true,
+      statusMessage: 'Finish signing in via your browser…',
+      clearMessages: false,
+    );
+
+    final res = await SpotifyPkceSession().authorize(
+      clientId: trimmedClientId,
+      apiClient: ref.read(spotifyApiClientProvider),
+    );
+    if (res.status != SpotifyApiStatus.ok || res.data == null) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: res.message ?? 'Spotify sign-in failed.',
+      );
+      return;
+    }
+
+    _token = res.data!.accessToken;
+    await storage.setSpotifyAccessToken(_token!);
+    if (res.data!.refreshToken != null && res.data!.refreshToken!.isNotEmpty) {
+      _refreshToken = res.data!.refreshToken!;
+      await storage.setSpotifyRefreshToken(_refreshToken!);
+    }
+    _scheduleProactiveRefresh(res.data!.expiresIn);
+    state = state.copyWith(isConnected: true, isLoading: false, clearMessages: true);
+    _startPolling();
+    await refresh();
   }
 
   Future<void> connectWithToken(
@@ -177,13 +244,14 @@ class SpotifyNotifier extends Notifier<SpotifyState> {
 
   Future<void> disconnect() async {
     _pollTimer?.cancel();
+    _refreshTimer?.cancel();
     await ref.read(secureStorageProvider).deleteSpotifyAccessToken();
     _token = null;
     _refreshToken = null;
-    _clientId = null;
+    // Keep _clientId cached in memory & Credential Manager so user enters it once.
     state = const SpotifyState(
       isConnected: false,
-      statusMessage: 'Spotify disconnected.',
+      statusMessage: 'Spotify disconnected (Client ID saved).',
     );
   }
 
@@ -574,18 +642,41 @@ class _SpotifyWidgetState extends ConsumerState<SpotifyWidget> {
           const SizedBox(height: 8),
           if (_showConnectInput) ...[
             TextField(
-              controller: _tokenCtrl,
-              obscureText: true,
+              controller: _clientIdCtrl,
               decoration: const InputDecoration(
-                hintText: 'Spotify access token (1h)...',
+                hintText: 'Spotify Client ID (entered once)',
                 isDense: true,
               ),
             ),
             const SizedBox(height: 6),
+            const Text(
+              'Redirect URI: ${SpotifyPkceSession.redirectUri}',
+              style: TextStyle(fontSize: 10, color: OrbitTokens.textMuted),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                FilledButton.icon(
+                  onPressed: () async {
+                    await notifier.signInWithPkce(_clientIdCtrl.text);
+                  },
+                  icon: const Icon(Icons.login, size: 14),
+                  label: const Text('Sign in with Spotify'),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _showConnectInput = false),
+                  child: const Text('Cancel'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             TextField(
-              controller: _clientIdCtrl,
+              controller: _tokenCtrl,
+              obscureText: true,
               decoration: const InputDecoration(
-                hintText: 'Client ID (optional, for auto-refresh)',
+                hintText: 'Or paste access token manually (optional)',
                 isDense: true,
               ),
             ),
@@ -594,35 +685,25 @@ class _SpotifyWidgetState extends ConsumerState<SpotifyWidget> {
               controller: _refreshCtrl,
               obscureText: true,
               decoration: const InputDecoration(
-                hintText: 'Refresh token (optional, survives restarts)',
+                hintText: 'Or paste PKCE refresh token (optional)',
                 isDense: true,
               ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                FilledButton(
-                  onPressed: () async {
-                    final token = _tokenCtrl.text;
-                    final refresh = _refreshCtrl.text;
-                    final clientId = _clientIdCtrl.text;
-                    _tokenCtrl.clear();
-                    _refreshCtrl.clear();
-                    _clientIdCtrl.clear();
-                    await notifier.connectWithToken(
-                      token,
-                      rawRefreshToken: refresh,
-                      rawClientId: clientId,
-                    );
-                  },
-                  child: const Text('Save & Connect'),
-                ),
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: () => setState(() => _showConnectInput = false),
-                  child: const Text('Cancel'),
-                ),
-              ],
+            const SizedBox(height: 6),
+            OutlinedButton(
+              onPressed: () async {
+                final token = _tokenCtrl.text;
+                final refresh = _refreshCtrl.text;
+                final clientId = _clientIdCtrl.text;
+                _tokenCtrl.clear();
+                _refreshCtrl.clear();
+                await notifier.connectWithToken(
+                  token,
+                  rawRefreshToken: refresh,
+                  rawClientId: clientId,
+                );
+              },
+              child: const Text('Save Manual Token'),
             ),
           ] else ...[
             Wrap(

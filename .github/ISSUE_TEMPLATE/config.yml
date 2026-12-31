@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: GitHub Discussions (Questions & Ideas)
+    url: https://github.com/manthanut27/Orbit/discussions
+    about: Ask questions, share setups, or discuss ideas before opening a feature request.
+  - name: Security & Privacy Notes
+    url: https://github.com/manthanut27/Orbit/blob/main/docs/10-SECURITY-PRIVACY.md
+    about: Do not report security vulnerabilities in public issues. Review our security and privacy documentation for guidance.
+  - name: Project README & Setup Guide
+    url: https://github.com/manthanut27/Orbit/blob/main/README.md
+    about: Check the README for architecture boundaries, setup instructions, and current project status.

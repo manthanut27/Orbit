@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import type { Env } from '../config/env.js';
 import { assertFound, getNextCursor, handleDbError } from '../lib/db.js';
 import { AppError } from '../lib/errors.js';
 import {
@@ -21,8 +22,12 @@ export function buildWallpaperStoragePath(userId: string, fileName: string): str
   return `${userId}/${fileName}`;
 }
 
-export function registerWallpaperRoutes(app: FastifyInstance) {
+export function registerWallpaperRoutes(app: FastifyInstance, env?: Pick<Env, 'WALLPAPER_STORAGE_BUCKET'>) {
   const r = app.withTypeProvider<ZodTypeProvider>();
+  const wallpaperBucket =
+    env?.WALLPAPER_STORAGE_BUCKET ||
+    process.env.WALLPAPER_STORAGE_BUCKET?.trim() ||
+    WALLPAPER_BUCKET;
 
   r.get(
     '/v1/wallpapers',
@@ -210,7 +215,7 @@ export function registerWallpaperRoutes(app: FastifyInstance) {
       const path = buildWallpaperStoragePath(request.user.id, request.body.fileName);
 
       const { data, error } = await request.supabase.storage
-        .from(WALLPAPER_BUCKET)
+        .from(wallpaperBucket)
         .createSignedUploadUrl(path);
 
       if (error || !data) {
@@ -218,7 +223,7 @@ export function registerWallpaperRoutes(app: FastifyInstance) {
       }
 
       return {
-        bucket: WALLPAPER_BUCKET,
+        bucket: wallpaperBucket,
         path: data.path,
         signedUrl: data.signedUrl,
         token: data.token,
@@ -280,7 +285,7 @@ export function registerWallpaperRoutes(app: FastifyInstance) {
       }
 
       const { data, error } = await request.supabase.storage
-        .from(WALLPAPER_BUCKET)
+        .from(wallpaperBucket)
         .createSignedUrl(wallpaper.storage_path, request.query.expiresInSeconds);
 
       if (error || !data) {
@@ -288,7 +293,7 @@ export function registerWallpaperRoutes(app: FastifyInstance) {
       }
 
       return {
-        bucket: WALLPAPER_BUCKET,
+        bucket: wallpaperBucket,
         path: wallpaper.storage_path,
         signedUrl: data.signedUrl,
         expiresInSeconds: request.query.expiresInSeconds,

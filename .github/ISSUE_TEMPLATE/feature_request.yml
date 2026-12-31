@@ -1,0 +1,61 @@
+name: Feature request
+description: Suggest an improvement, new widget, or workflow feature for Orbit
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an idea for Orbit! Orbit is a Windows-first desktop widget dashboard with a local-only privacy boundary and approval-gated AI actions.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What problem does this solve, or what workflow feels clunky today?
+      placeholder: Describe the friction or gap you encountered...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed-solution
+    attributes:
+      label: Proposed solution
+      description: How should this feature work from a user's perspective? Include any UI, hotkey, or safety considerations.
+      placeholder: Describe the desired behavior and any alternatives considered...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Select the primary area of Orbit this feature belongs to.
+      options:
+        - Top-Edge Island
+        - Dashboard
+        - Voice & AI
+        - Spotify & Media
+        - Dev Utilities
+        - Full-Screen & Wallpaper
+        - Backend & Sync
+        - Docs
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: data-scope
+    attributes:
+      label: Data & sync scope
+      description: Check all that apply to how this feature handles data.
+      options:
+        - label: Local-only (stays on the Windows device; never synced to Supabase or sent to the backend)
+        - label: Cloud sync (requires backend API / Supabase schema migration and owner-scoped RLS)
+
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Add screenshots, mockups, or references to relevant specs/docs if helpful.
+    validations:
+      required: false

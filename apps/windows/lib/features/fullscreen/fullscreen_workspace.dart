@@ -24,6 +24,7 @@ import '../voice/voice_control_sheet.dart';
 import '../voice/voice_controller.dart';
 import '../wallpaper/wallpaper_controller.dart';
 import '../wallpaper/wallpaper_picker_sheet.dart';
+import 'agent_status_3d_dock.dart';
 
 /// Intentional, user-launched Orbit Full-Screen Mode workspace (design.md §4/§6, docs/04 §4).
 /// Layered behind normal apps (`isAlwaysOnTop = false`, taskbar visible) so any app the user
@@ -529,7 +530,10 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    _buildAgenticSummary(idesAsync.value),
+                                    AgentStatus3DDock(
+                                      ides: idesAsync.value,
+                                      reducedMotion: reducedMotion,
+                                    ),
                                     const SizedBox(height: 12),
                                     const Text('WINDOW SNAP PRESETS', style: OrbitTokens.typeMicro),
                                     const SizedBox(height: 6),
@@ -656,45 +660,6 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildAgenticSummary(List<DetectedIdeStatus>? ides) {
-    if (ides == null || ides.isEmpty) {
-      return const Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          _StatusPill(tone: OrbitStatusTone.unknown, label: 'Antigravity IDE · Unknown'),
-          _StatusPill(tone: OrbitStatusTone.unknown, label: 'Claude · Unknown'),
-          _StatusPill(tone: OrbitStatusTone.unknown, label: 'ChatGPT · Unknown'),
-        ],
-      );
-    }
-
-    final now = DateTime.now();
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final ide in ides)
-          () {
-            final freshState = DetectedIdeStatus.resolveFreshState(
-              ide.state,
-              ide.updatedAt,
-              now: now,
-            );
-            return _StatusPill(
-              tone: _toneForAgenticState(freshState),
-              label: '${switch (ide.source) {
-                'antigravity' => 'Antigravity IDE',
-                'claude_desktop' => 'Claude',
-                'chatgpt_desktop' => 'ChatGPT',
-                _ => ide.source,
-              }} · ${_labelForAgenticState(freshState)}',
-            );
-          }(),
-      ],
     );
   }
 }
@@ -886,22 +851,6 @@ class _TimerRingPainter extends CustomPainter {
       oldDelegate.trackColor != trackColor ||
       oldDelegate.activeColor != activeColor;
 }
-
-OrbitStatusTone _toneForAgenticState(AgenticTaskState state) => switch (state) {
-      AgenticTaskState.working => OrbitStatusTone.working,
-      AgenticTaskState.done => OrbitStatusTone.done,
-      AgenticTaskState.idle => OrbitStatusTone.idle,
-      AgenticTaskState.error => OrbitStatusTone.error,
-      AgenticTaskState.unknown => OrbitStatusTone.unknown,
-    };
-
-String _labelForAgenticState(AgenticTaskState state) => switch (state) {
-      AgenticTaskState.working => 'Working',
-      AgenticTaskState.done => 'Done',
-      AgenticTaskState.idle => 'Idle',
-      AgenticTaskState.error => 'Error',
-      AgenticTaskState.unknown => 'Unknown',
-    };
 
 class _LiveVoiceDialog extends ConsumerStatefulWidget {
   final BuildContext hostContext;

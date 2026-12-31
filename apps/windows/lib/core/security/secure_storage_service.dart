@@ -102,7 +102,7 @@ class WindowsSecureStorageService implements SecureStorageService {
   Future<void> deleteSpotifyAccessToken() async {
     _deleteCredential(_spotifyTokenTarget);
     _deleteCredential(_spotifyRefreshTarget);
-    _deleteCredential(_spotifyClientIdTarget);
+    // Preserve spotify_client_id so users enter it only once.
   }
 
   @override
@@ -153,7 +153,7 @@ class InMemorySecureStorageService implements SecureStorageService {
   Future<void> deleteSpotifyAccessToken() async {
     _spotifyToken = null;
     _spotifyRefreshToken = null;
-    _spotifyClientId = null;
+    // Preserve _spotifyClientId so users enter it only once.
   }
 
   @override

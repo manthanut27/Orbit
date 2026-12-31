@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/theme/orbit_tokens.dart';
+import 'orbit_voice_orb_3d.dart';
 
 enum VoiceControlUiState {
   idle,
@@ -98,7 +99,14 @@ class _VoiceControlSheetState extends State<VoiceControlSheet> {
             'Audio discarded locally — never saved or logged',
             style: TextStyle(fontSize: 11, color: OrbitTokens.textSecondary),
           ),
-          const SizedBox(height: OrbitTokens.spaceMd),
+          const SizedBox(height: OrbitTokens.spaceSm),
+          Center(
+            child: OrbitVoiceOrb3D(
+              state: state,
+              size: 100,
+            ),
+          ),
+          const SizedBox(height: OrbitTokens.spaceSm),
           Wrap(
             spacing: OrbitTokens.spaceXs,
             runSpacing: OrbitTokens.spaceXs,

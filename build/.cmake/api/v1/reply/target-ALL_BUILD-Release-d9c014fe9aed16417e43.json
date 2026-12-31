@@ -22,13 +22,13 @@
 	"dependencies" : 
 	[
 		{
-			"id" : "flutter_wrapper_plugin::@2bb09fbb03a373b2cb34"
-		},
-		{
 			"id" : "flutter_wrapper_app::@2bb09fbb03a373b2cb34"
 		},
 		{
 			"id" : "orbit_windows::@056c4f61b0156d1d9b06"
+		},
+		{
+			"id" : "flutter_wrapper_plugin::@2bb09fbb03a373b2cb34"
 		},
 		{
 			"id" : "app_links_plugin::@a8b0f994486ec5bd9e7e"
@@ -49,13 +49,13 @@
 	"orderDependencies" : 
 	[
 		{
-			"id" : "flutter_wrapper_plugin::@2bb09fbb03a373b2cb34"
-		},
-		{
 			"id" : "flutter_wrapper_app::@2bb09fbb03a373b2cb34"
 		},
 		{
 			"id" : "orbit_windows::@056c4f61b0156d1d9b06"
+		},
+		{
+			"id" : "flutter_wrapper_plugin::@2bb09fbb03a373b2cb34"
 		},
 		{
 			"id" : "app_links_plugin::@a8b0f994486ec5bd9e7e"

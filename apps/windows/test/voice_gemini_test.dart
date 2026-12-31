@@ -267,5 +267,51 @@ void main() {
       expect(controller.errorMessage, isNot(contains(secretKey)));
       expect(controller.errorMessage, contains('[REDACTED_API_KEY]'));
     });
+
+    test('handles unmodifiable MethodChannel Uint8List without throwing',
+        () async {
+      final readOnlyWav = _fakeWav().asUnmodifiableView();
+      final fakeCapture = _FakeAudioCaptureClient()
+        ..stopResult = AudioCaptureResult(
+          status: AudioCaptureStatus.ok,
+          wavBytes: readOnlyWav,
+          durationMs: 900,
+        );
+      final controller = VoiceController(
+        captureClient: fakeCapture,
+        transcribeWav: (_, {required apiKey, model = ''}) async =>
+            'open whatsapp',
+      );
+
+      await controller.startListening();
+      await controller.stopAndTranscribe(apiKey: 'AIzaTestKey123456');
+
+      expect(controller.state, VoiceControlUiState.review);
+      expect(controller.transcript, 'open whatsapp');
+    });
+
+    test('dispose mid-flight during cancel and stop does not throw', () async {
+      final fakeCapture = _FakeAudioCaptureClient()
+        ..stopResult = AudioCaptureResult(
+          status: AudioCaptureStatus.ok,
+          wavBytes: _fakeWav().asUnmodifiableView(),
+          durationMs: 600,
+        );
+      final controller = VoiceController(
+        captureClient: fakeCapture,
+        transcribeWav: (_, {required apiKey, model = ''}) async {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          return 'late result';
+        },
+      );
+
+      await controller.startListening();
+      final stopFuture = controller.stopAndTranscribe(apiKey: 'AIzaTest123');
+      final cancelFuture = controller.cancel();
+      controller.dispose();
+
+      await Future.wait([stopFuture, cancelFuture]);
+      expect(fakeCapture.cancelCalls, 1);
+    });
   });
 }

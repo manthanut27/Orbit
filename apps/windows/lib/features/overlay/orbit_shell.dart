@@ -1,19 +1,14 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:ffi' hide Size;
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:tray_manager/tray_manager.dart' hide Image;
 import 'package:win32/win32.dart' show HWND;
 import 'package:window_manager/window_manager.dart';
 import '../../app/orbit_providers.dart';
-import '../../core/config/app_config.dart';
-import '../../core/theme/orbit_backdrop.dart';
-import '../../core/theme/orbit_glass.dart';
 import '../../core/theme/orbit_tokens.dart';
 import '../../platform/windows/hotkey_service.dart';
 import '../../platform/windows/local_dev_probe.dart';
@@ -27,9 +22,30 @@ import '../dashboard/productivity_widgets.dart';
 import '../dashboard/utility_widgets.dart';
 import '../dev_utilities/dev_utilities_widgets.dart';
 import '../fullscreen/fullscreen_workspace.dart';
+import '../ledge/ledge_clipboard_store.dart';
+import '../ledge/ledge_launcher_grid.dart';
+import '../ledge/ledge_music_bars.dart';
+import '../ledge/ledge_nook_views.dart';
+import '../ledge/ledge_tray_store.dart';
 import '../settings/settings_dialog.dart';
 import '../spotify/spotify_widget.dart';
+import '../voice/gemini_audio_service.dart';
 import '../voice/voice_control_sheet.dart';
+import '../voice/voice_controller.dart';
+
+// Orbit Island pitch-black palette (mirrors docs/DESIGN.md).
+const Color _kLedgeBlack = Color(0xFF000000);
+const Color _kLedgeBlue = Color(0xFF0A84FF);
+const Color _kLedgeOrange = Color(0xFFFF9F0A);
+const Color _kLedgeGreen = Color(0xFF30D158);
+const Color _kLedgeYellow = Color(0xFFFFD60A);
+const Color _kLedgeRed = Color(0xFFFF453A);
+const Color _kLedgeWhite55 = Color(0x8CFFFFFF);
+const Color _kLedgeWhite18 = Color(0x2EFFFFFF);
+const Color _kLedgeWhite10 = Color(0x1AFFFFFF);
+const Color _kLedgeWhite08 = Color(0x14FFFFFF);
+
+enum _LedgeTab { home, tray, clipboard, notes, stats, grid }
 
 class OrbitShell extends ConsumerStatefulWidget {
   final bool enableNativePolling;
@@ -251,8 +267,12 @@ class _OrbitShellState extends ConsumerState<OrbitShell> {
 
     _clipboardTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
       final text = await ref.read(nativeBridgeProvider).getClipboardText();
-      if (text != null) {
-        ref.read(clipboardHistoryProvider.notifier).captureIfNew(text);
+      if (text != null && text.trim().isNotEmpty) {
+        // Basic secret filter before capturing in-memory only.
+        final trimmed = text.trim();
+        if (!trimmed.startsWith('AIza') && !trimmed.startsWith('eyJ')) {
+          ref.read(ledgeClipboardProvider.notifier).capture(trimmed);
+        }
       }
     });
   }
@@ -321,11 +341,15 @@ class _OrbitShellState extends ConsumerState<OrbitShell> {
         shellMode == OrbitShellMode.hiddenThirdPartyFullscreen) {
       content = const SizedBox.shrink();
     } else if (overlayMode == OverlayMode.dashboard) {
-      content = _DashboardWorkspace(animateBackdrop: widget.enableNativePolling);
+      content = _DynamicLedgeDashboard(
+        enableNativePolling: widget.enableNativePolling,
+        highContrast: effectiveHighContrast,
+      );
     } else if (shellMode == OrbitShellMode.expandedStrip ||
         overlayMode == OverlayMode.strip) {
       content = _ExpandedPillStrip(
         enableNativePolling: widget.enableNativePolling,
+        highContrast: effectiveHighContrast,
         onCollapse: () => ref
             .read(orbitShellModeProvider.notifier)
             .setMode(OrbitShellMode.collapsedPill),
@@ -335,6 +359,7 @@ class _OrbitShellState extends ConsumerState<OrbitShell> {
       );
     } else {
       content = _CollapsedPillIsland(
+        highContrast: effectiveHighContrast,
         onExpandStrip: () => ref
             .read(orbitShellModeProvider.notifier)
             .setMode(OrbitShellMode.expandedStrip),
@@ -351,36 +376,36 @@ class _OrbitShellState extends ConsumerState<OrbitShell> {
   }
 }
 
-const MethodChannel _audioCaptureChannel = MethodChannel('orbit/audio_capture');
-
+// ---------------------------------------------------------------------------
+// Voice Capture Dialog (preserved intact)
+// ---------------------------------------------------------------------------
 Future<void> _openVoiceDialog(
   BuildContext context,
   WidgetRef ref, {
   VoiceDestination initialDestination = VoiceDestination.orbitAction,
 }) async {
-  VoiceControlUiState initialState = VoiceControlUiState.idle;
-  try {
-    final res = await _audioCaptureChannel
-        .invokeMethod<Map<Object?, Object?>>('checkAvailability');
-    final status = res?['status'] as String?;
-    initialState = switch (status) {
-      'permissionDenied' => VoiceControlUiState.permissionDenied,
-      'micUnavailable' => VoiceControlUiState.micUnavailable,
-      'error' => VoiceControlUiState.error,
-      _ => VoiceControlUiState.idle,
-    };
-  } on MissingPluginException {
-    final micState =
-        await ref.read(nativeBridgeProvider).checkMicrophoneAvailability();
-    initialState = switch (micState) {
-      MicCaptureState.permissionDenied => VoiceControlUiState.permissionDenied,
-      MicCaptureState.unavailable => VoiceControlUiState.micUnavailable,
-      MicCaptureState.error => VoiceControlUiState.error,
-      _ => VoiceControlUiState.idle,
-    };
-  } on PlatformException {
-    initialState = VoiceControlUiState.error;
+  const captureClient = MethodChannelAudioCaptureClient();
+  // Ensure the native window is tall enough before presenting the voice dialog
+  // so it never opens into a collapsed/strip viewport (~4-52px tall).
+  final currentOverlay = ref.read(overlayModeProvider);
+  if (currentOverlay == OverlayMode.hidden ||
+      currentOverlay == OverlayMode.indicator ||
+      currentOverlay == OverlayMode.strip) {
+    await ref
+        .read(orbitShellModeProvider.notifier)
+        .setMode(OrbitShellMode.dashboardOverlay);
+    await WidgetsBinding.instance.endOfFrame;
   }
+  if (!context.mounted) return;
+  final result = await captureClient.checkAvailability();
+  final initialState = switch (result.status) {
+    AudioCaptureStatus.permissionDenied => VoiceControlUiState.permissionDenied,
+    AudioCaptureStatus.micUnavailable => VoiceControlUiState.micUnavailable,
+    AudioCaptureStatus.error => VoiceControlUiState.error,
+    AudioCaptureStatus.ok || AudioCaptureStatus.empty => VoiceControlUiState.idle,
+  };
+  final initialError =
+      initialState == VoiceControlUiState.idle ? null : result.message;
 
   if (!context.mounted) return;
   await showDialog<void>(
@@ -390,10 +415,14 @@ Future<void> _openVoiceDialog(
       insetPadding: const EdgeInsets.all(24),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
-        child: _VoiceCaptureDialogBody(
-          hostContext: context,
-          initialState: initialState,
-          initialDestination: initialDestination,
+        child: SingleChildScrollView(
+          child: _VoiceCaptureDialogBody(
+            hostContext: context,
+            captureClient: captureClient,
+            initialState: initialState,
+            initialError: initialError,
+            initialDestination: initialDestination,
+          ),
         ),
       ),
     ),
@@ -402,12 +431,16 @@ Future<void> _openVoiceDialog(
 
 class _VoiceCaptureDialogBody extends ConsumerStatefulWidget {
   final BuildContext hostContext;
+  final AudioCaptureClient captureClient;
   final VoiceControlUiState initialState;
+  final String? initialError;
   final VoiceDestination initialDestination;
 
   const _VoiceCaptureDialogBody({
     required this.hostContext,
+    required this.captureClient,
     required this.initialState,
+    this.initialError,
     required this.initialDestination,
   });
 
@@ -418,174 +451,68 @@ class _VoiceCaptureDialogBody extends ConsumerStatefulWidget {
 
 class _VoiceCaptureDialogBodyState
     extends ConsumerState<_VoiceCaptureDialogBody> {
-  late VoiceControlUiState _state;
-  String _transcript = '';
-  String? _errorMessage;
+  static const _missingKeyMessage =
+      'Add your Gemini API key in Settings to transcribe voice.';
+
+  late final VoiceController _controller;
+  late VoiceControlUiState _overrideState;
+  bool _hasOverrideState = false;
+  String? _overrideError;
   int _sheetNonce = 0;
 
   @override
   void initState() {
     super.initState();
-    _state = widget.initialState;
+    _overrideState = widget.initialState;
+    _overrideError = widget.initialError;
+    _hasOverrideState = widget.initialState != VoiceControlUiState.idle;
+    _controller = VoiceController(
+      captureClient: widget.captureClient,
+      audioService: GeminiAudioService(),
+    )..addListener(_onControllerChanged);
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    setState(() {
+      _hasOverrideState = false;
+      _overrideError = null;
+      _sheetNonce++;
+    });
   }
 
   @override
   void dispose() {
-    if (_state == VoiceControlUiState.listening) {
-      _audioCaptureChannel.invokeMethod<void>('cancelCapture').catchError((_) {});
+    _controller.removeListener(_onControllerChanged);
+    if (_controller.isListening) {
+      _controller.cancel();
     }
+    _controller.dispose();
     super.dispose();
   }
 
   Future<void> _startCapture() async {
     setState(() {
-      _state = VoiceControlUiState.listening;
-      _errorMessage = null;
+      _hasOverrideState = false;
+      _overrideError = null;
     });
-    try {
-      final res = await _audioCaptureChannel
-          .invokeMethod<Map<Object?, Object?>>('startCapture');
-      final status = res?['status'] as String?;
-      if (!mounted) return;
-      if (status == 'permissionDenied') {
-        setState(() => _state = VoiceControlUiState.permissionDenied);
-      } else if (status == 'micUnavailable') {
-        setState(() => _state = VoiceControlUiState.micUnavailable);
-      } else if (status != null && status != 'ok') {
-        setState(() {
-          _state = VoiceControlUiState.error;
-          _errorMessage =
-              (res?['message'] as String?) ?? 'Could not start recording.';
-        });
-      }
-    } on MissingPluginException {
-      if (!mounted) return;
-      setState(() => _state = VoiceControlUiState.micUnavailable);
-    } on PlatformException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _state = VoiceControlUiState.error;
-        _errorMessage = e.message ?? 'Microphone capture failed.';
-      });
-    }
+    await _controller.startListening();
   }
 
   Future<void> _stopAndTranscribe() async {
-    setState(() {
-      _state = VoiceControlUiState.transcribing;
-      _errorMessage = null;
-    });
-    try {
-      final res = await _audioCaptureChannel
-          .invokeMethod<Map<Object?, Object?>>('stopCapture');
-      final status = res?['status'] as String?;
-      if (!mounted) return;
-      if (status == 'permissionDenied') {
-        setState(() => _state = VoiceControlUiState.permissionDenied);
-        return;
-      }
-      if (status == 'micUnavailable') {
-        setState(() => _state = VoiceControlUiState.micUnavailable);
-        return;
-      }
-      if (status == 'empty') {
-        setState(() {
-          _state = VoiceControlUiState.error;
-          _errorMessage = 'No audio captured. Please try speaking again.';
-        });
-        return;
-      }
-      final wavBytes = res?['wavBytes'];
-      if (status != 'ok' || wavBytes is! Uint8List || wavBytes.isEmpty) {
-        setState(() {
-          _state = VoiceControlUiState.error;
-          _errorMessage =
-              (res?['message'] as String?) ?? 'Audio capture failed.';
-        });
-        return;
-      }
-
-      final apiKey = await ref.read(secureStorageProvider).getGeminiApiKey();
-      if (!mounted) return;
-      if (apiKey == null || apiKey.trim().isEmpty) {
-        setState(() {
-          _state = VoiceControlUiState.error;
-          _errorMessage =
-              'Add your Gemini API key in Settings to transcribe voice.';
-        });
-        return;
-      }
-
-      final text = await _transcribeWavWithGemini(wavBytes, apiKey.trim());
+    final apiKey = await ref.read(secureStorageProvider).getGeminiApiKey();
+    if (apiKey == null || apiKey.trim().isEmpty) {
+      await _controller.cancel();
       if (!mounted) return;
       setState(() {
-        _transcript = text;
-        _state = VoiceControlUiState.review;
+        _hasOverrideState = true;
+        _overrideState = VoiceControlUiState.error;
+        _overrideError = _missingKeyMessage;
         _sheetNonce++;
       });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _state = VoiceControlUiState.error;
-        _errorMessage = redactApiKey(e.toString());
-      });
+      return;
     }
-  }
-
-  Future<String> _transcribeWavWithGemini(
-    Uint8List wavBytes,
-    String apiKey,
-  ) async {
-    final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/${AppConfig.defaultGeminiModel}:generateContent?key=$apiKey',
-    );
-    final payload = {
-      'contents': [
-        {
-          'role': 'user',
-          'parts': [
-            {
-              'text':
-                  'Transcribe this audio verbatim. Return only the spoken words without extra commentary. Preserve app names, contact names, and quoted messages exactly.',
-            },
-            {
-              'inlineData': {
-                'mimeType': 'audio/wav',
-                'data': base64Encode(wavBytes),
-              },
-            },
-          ],
-        },
-      ],
-    };
-    final res = await http
-        .post(
-          uri,
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode(payload),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (res.statusCode >= 400) {
-      throw Exception(
-        redactApiKey(
-          'Gemini transcription failed (${res.statusCode}).',
-          knownKey: apiKey,
-        ),
-      );
-    }
-    final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-    final candidates = decoded['candidates'] as List<dynamic>?;
-    if (candidates == null || candidates.isEmpty) return '';
-    final parts = ((candidates.first as Map<String, dynamic>)['content']
-            as Map<String, dynamic>?)?['parts'] as List<dynamic>? ??
-        const [];
-    final buf = StringBuffer();
-    for (final raw in parts) {
-      if (raw is Map && raw['text'] is String) {
-        buf.write(raw['text']);
-      }
-    }
-    return buf.toString().trim();
+    await _controller.stopAndTranscribe(apiKey: apiKey.trim());
   }
 
   Future<void> _handleConfirm(
@@ -669,22 +596,23 @@ class _VoiceCaptureDialogBodyState
 
   @override
   Widget build(BuildContext context) {
+    final effectiveState =
+        _hasOverrideState ? _overrideState : _controller.state;
+    final effectiveError =
+        _hasOverrideState ? _overrideError : _controller.errorMessage;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         VoiceControlSheet(
-          key: ValueKey('voice-sheet-$_sheetNonce-$_state'),
-          initialState: _state,
-          initialTranscript: _transcript,
+          key: ValueKey('voice-sheet-$_sheetNonce-$effectiveState'),
+          initialState: effectiveState,
+          initialTranscript: _controller.transcript,
           initialDestination: widget.initialDestination,
-          errorMessage: _errorMessage,
+          errorMessage: effectiveError,
           onReRecord: _startCapture,
           onDiscard: () {
-            if (_state == VoiceControlUiState.listening) {
-              _audioCaptureChannel
-                  .invokeMethod<void>('cancelCapture')
-                  .catchError((_) {});
-            }
+            // dispose() cancels active capture once when the dialog pops.
             Navigator.of(context).pop();
           },
           onConfirmSend: _handleConfirm,
@@ -693,20 +621,20 @@ class _VoiceCaptureDialogBodyState
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            if (_state == VoiceControlUiState.listening)
+            if (effectiveState == VoiceControlUiState.listening)
               FilledButton.icon(
                 onPressed: _stopAndTranscribe,
                 icon: const Icon(Icons.stop_circle_outlined, size: 16),
                 label: const Text('Stop & Transcribe'),
               )
-            else if (_state == VoiceControlUiState.idle ||
-                _state == VoiceControlUiState.error ||
-                _state == VoiceControlUiState.review)
+            else if (effectiveState == VoiceControlUiState.idle ||
+                effectiveState == VoiceControlUiState.error ||
+                effectiveState == VoiceControlUiState.review)
               FilledButton.tonalIcon(
                 onPressed: _startCapture,
                 icon: const Icon(Icons.mic_none_outlined, size: 16),
                 label: Text(
-                  _state == VoiceControlUiState.review
+                  effectiveState == VoiceControlUiState.review
                       ? 'Record Again'
                       : 'Start Listening',
                 ),
@@ -719,125 +647,8 @@ class _VoiceCaptureDialogBodyState
 }
 
 // ---------------------------------------------------------------------------
-// State 01: Collapsed Floating Pill Island (380 × 52)
+// Shared Orbit Island Helpers
 // ---------------------------------------------------------------------------
-class _CollapsedPillIsland extends ConsumerWidget {
-  final VoidCallback onExpandStrip;
-  final VoidCallback onOpenDashboard;
-
-  const _CollapsedPillIsland({
-    required this.onExpandStrip,
-    required this.onOpenDashboard,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final metrics = ref.watch(systemMetricsProvider).value;
-    final ides = ref.watch(detectedIdesProvider).value;
-    final a11y = ref.watch(accessibilityOverridesProvider);
-
-    final cpuLabel = metrics?.cpuPercent != null
-        ? 'CPU ${metrics!.cpuPercent!.round()}%'
-        : 'CPU --';
-    final ramLabel = metrics?.ramPercent != null
-        ? 'RAM ${metrics!.ramPercent!.round()}%'
-        : 'RAM --';
-
-    final antigravityTone = _ideTone(ides, 'antigravity');
-    final claudeTone = _ideTone(ides, 'claude_desktop');
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: MouseRegion(
-        onEnter: (_) => onExpandStrip(),
-        child: GestureDetector(
-          onTap: onExpandStrip,
-          onDoubleTap: onOpenDashboard,
-          child: Container(
-            width: double.infinity,
-            height: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: a11y.highContrast
-                  ? Colors.black
-                  : const Color(0xF50E1218),
-              borderRadius: BorderRadius.circular(OrbitTokens.radiusPill),
-              border: Border.all(
-                color: a11y.highContrast
-                    ? Colors.white
-                    : const Color(0x24FFFFFF),
-                width: a11y.highContrast ? 2 : 1,
-              ),
-            ),
-            child: Center(
-              child: SizedBox(
-                height: 36,
-                child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: OrbitTokens.accentPrimary,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      _PillStatChip(text: cpuLabel),
-                      const SizedBox(width: 4),
-                      _PillStatChip(text: ramLabel),
-                      const SizedBox(width: 7),
-                      _TinyStatusDot(
-                        tone: antigravityTone,
-                        tooltip: 'Antigravity: ${antigravityTone.label}',
-                      ),
-                      const SizedBox(width: 4),
-                      _TinyStatusDot(
-                        tone: claudeTone,
-                        tooltip: 'Claude: ${claudeTone.label}',
-                      ),
-                      const SizedBox(width: 7),
-                      const Text('Ctrl+Space', style: OrbitTokens.typeMicro),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-    );
-  }
-}
-
-class _PillStatChip extends StatelessWidget {
-  final String text;
-
-  const _PillStatChip({required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: const Color(0x0FFFFFFF),
-        borderRadius: BorderRadius.circular(OrbitTokens.radiusXs),
-      ),
-      child: Text(
-        text,
-        style: OrbitTokens.tabularStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// State 02: Expanded Top-Edge Quick-Access Strip (dynamic width × 88)
-// ---------------------------------------------------------------------------
-/// Computes a compact hover strip width based on the number of active AI apps.
 double computeExpandedStripWidth(int runningAiCount, {double maxWidth = 960.0}) {
   final base = switch (runningAiCount) {
     <= 0 => 480.0,
@@ -849,7 +660,12 @@ double computeExpandedStripWidth(int runningAiCount, {double maxWidth = 960.0}) 
   return base.clamp(minW, maxWidth);
 }
 
-void _applyStripRoundRectRgn(Window window, double logicalW, double logicalH, double dpr) {
+void _applyStripRoundRectRgn(
+  Window window,
+  double logicalW,
+  double logicalH,
+  double dpr,
+) {
   try {
     final rawObj = window.nativeObject;
     if (rawObj.address == 0) return;
@@ -874,15 +690,363 @@ void _applyStripRoundRectRgn(Window window, double logicalW, double logicalH, do
   }
 }
 
+BoxDecoration _ledgeSurfaceDecoration({
+  required double radius,
+  required bool highContrast,
+  bool isPill = false,
+}) {
+  return BoxDecoration(
+    color: _kLedgeBlack,
+    borderRadius: BorderRadius.circular(isPill ? 999 : radius),
+    border: Border.all(
+      color: highContrast ? Colors.white : _kLedgeWhite10,
+      width: highContrast ? 2 : 0.5,
+    ),
+  );
+}
+
+Color _ledgeToneColor(OrbitStatusTone tone) => switch (tone) {
+      OrbitStatusTone.done => _kLedgeGreen,
+      OrbitStatusTone.working => _kLedgeBlue,
+      OrbitStatusTone.paused => _kLedgeOrange,
+      OrbitStatusTone.awaitingApproval => _kLedgeOrange,
+      OrbitStatusTone.error => _kLedgeRed,
+      OrbitStatusTone.idle => _kLedgeWhite55,
+      OrbitStatusTone.unknown => _kLedgeWhite55,
+    };
+
+OrbitStatusTone _ideTone(List<DetectedIdeStatus>? ides, String source) {
+  if (ides == null || ides.isEmpty) return OrbitStatusTone.unknown;
+  for (final ide in ides) {
+    if (ide.source.toLowerCase() == source) {
+      if (ide.isRunning &&
+          ide.state == AgenticTaskState.idle &&
+          ide.label == 'Running') {
+        return OrbitStatusTone.idle;
+      }
+      return switch (ide.state) {
+        AgenticTaskState.working => OrbitStatusTone.working,
+        AgenticTaskState.awaitingApproval => OrbitStatusTone.awaitingApproval,
+        AgenticTaskState.done => OrbitStatusTone.done,
+        AgenticTaskState.idle => OrbitStatusTone.idle,
+        AgenticTaskState.error => OrbitStatusTone.error,
+        AgenticTaskState.unknown => OrbitStatusTone.unknown,
+      };
+    }
+  }
+  return OrbitStatusTone.unknown;
+}
+
+String _ideShortLabel(String source) => switch (source) {
+      'antigravity' => 'Antigravity',
+      'claude_desktop' => 'Claude',
+      'chatgpt_desktop' => 'ChatGPT',
+      _ => source,
+    };
+
+String _ideStatusLabel(DetectedIdeStatus ide, OrbitStatusTone tone) {
+  if (ide.isRunning && ide.label == 'Running') return 'Running';
+  return tone.label;
+}
+
+LedgeStatsSnapshot _buildStatsSnapshot(
+  SystemMetricsSnapshot? metrics,
+  PowerStatus? power,
+) {
+  final hasRam = metrics?.ramUsedGb != null && metrics?.ramTotalGb != null;
+  final hasGpu = metrics?.gpuAvailable == true && metrics?.gpuPercent != null;
+  final hasPower = power?.isAvailable == true;
+  return LedgeStatsSnapshot(
+    memoryPercent: metrics?.ramPercent,
+    memoryDetail: hasRam
+        ? '${metrics!.ramUsedGb!.toStringAsFixed(1)} / ${metrics.ramTotalGb!.toStringAsFixed(1)} GB'
+        : null,
+    cpuPercent: metrics?.cpuPercent,
+    cpuDetail: metrics?.cpuPercent != null ? 'Live CPU' : null,
+    gpuPercent: hasGpu ? metrics!.gpuPercent : null,
+    gpuDetail: hasGpu ? 'Active GPU' : 'No sensor data',
+    powerPercent: hasPower ? power!.batteryPercent?.toDouble() : null,
+    powerDetail: hasPower
+        ? (power!.isOnAc ? 'AC Charging' : 'On Battery')
+        : 'Unavailable',
+    onCharging: hasPower ? power!.isOnAc : null,
+  );
+}
+
+// Secondary activity indicator for the 32×32 circular bubble (DESIGN.md).
+class _SecondaryActivityInfo {
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+
+  const _SecondaryActivityInfo({
+    required this.icon,
+    required this.color,
+    required this.tooltip,
+  });
+}
+
+_SecondaryActivityInfo? _resolveSecondaryActivity({
+  required bool hasMedia,
+  required bool isPlaying,
+  required List<DetectedIdeStatus> runningAi,
+  required bool onCharging,
+}) {
+  if (runningAi.isNotEmpty && hasMedia) {
+    final primary = runningAi.first;
+    final tone = _ideTone(runningAi, primary.source);
+    return _SecondaryActivityInfo(
+      icon: primary.state == AgenticTaskState.awaitingApproval
+          ? Icons.shield_outlined
+          : Icons.auto_awesome,
+      color: _ledgeToneColor(tone),
+      tooltip: '${_ideShortLabel(primary.source)}: ${_ideStatusLabel(primary, tone)}',
+    );
+  }
+  if (runningAi.length >= 2) {
+    final secondary = runningAi[1];
+    final tone = _ideTone(runningAi, secondary.source);
+    return _SecondaryActivityInfo(
+      icon: secondary.state == AgenticTaskState.awaitingApproval
+          ? Icons.shield_outlined
+          : Icons.bolt,
+      color: _ledgeToneColor(tone),
+      tooltip:
+          '${_ideShortLabel(secondary.source)}: ${_ideStatusLabel(secondary, tone)}',
+    );
+  }
+  if (hasMedia && isPlaying) {
+    return const _SecondaryActivityInfo(
+      icon: Icons.bolt_rounded,
+      color: _kLedgeGreen,
+      tooltip: 'Active media session',
+    );
+  }
+  if (onCharging) {
+    return const _SecondaryActivityInfo(
+      icon: Icons.battery_charging_full,
+      color: _kLedgeGreen,
+      tooltip: 'Charging on AC',
+    );
+  }
+  return null;
+}
+
+class _SecondaryActivityBubble extends StatelessWidget {
+  final _SecondaryActivityInfo info;
+  final bool highContrast;
+  final VoidCallback onTap;
+
+  const _SecondaryActivityBubble({
+    required this.info,
+    required this.highContrast,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: info.tooltip,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: _kLedgeBlack,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: highContrast ? Colors.white : _kLedgeWhite10,
+              width: highContrast ? 2 : 0.5,
+            ),
+          ),
+          child: Center(
+            child: Icon(info.icon, size: 15, color: info.color),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// State 01: Collapsed Floating Pill Island (Pitch-Black Dynamic Island)
+// ---------------------------------------------------------------------------
+class _CollapsedPillIsland extends ConsumerWidget {
+  final bool highContrast;
+  final VoidCallback onExpandStrip;
+  final VoidCallback onOpenDashboard;
+
+  const _CollapsedPillIsland({
+    required this.highContrast,
+    required this.onExpandStrip,
+    required this.onOpenDashboard,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final metrics = ref.watch(systemMetricsProvider).value;
+    final ides = ref.watch(detectedIdesProvider).value;
+    final power = ref.watch(powerStatusProvider).value;
+    final spotifyState = ref.watch(spotifyProvider);
+    final smtc = ref.watch(smtcProvider);
+
+    final hasMedia = spotifyState.currentTrack != null || smtc.hasTrack;
+    final isPlaying = spotifyState.currentTrack?.isPlaying ?? smtc.isPlaying;
+    final runningAi = (ides ?? const <DetectedIdeStatus>[])
+        .where((i) => i.isRunning)
+        .toList();
+
+    final cpuLabel = metrics?.cpuPercent != null
+        ? 'CPU ${metrics!.cpuPercent!.round()}%'
+        : 'CPU --';
+    final ramLabel = metrics?.ramPercent != null
+        ? 'RAM ${metrics!.ramPercent!.round()}%'
+        : 'RAM --';
+
+    final secondary = _resolveSecondaryActivity(
+      hasMedia: hasMedia,
+      isPlaying: isPlaying,
+      runningAi: runningAi,
+      onCharging: power?.isAvailable == true && power!.isOnAc,
+    );
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: MouseRegion(
+        onEnter: (_) => onExpandStrip(),
+        child: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: GestureDetector(
+                  onTap: onExpandStrip,
+                  onDoubleTap: onOpenDashboard,
+                  child: Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: _ledgeSurfaceDecoration(
+                      radius: 18,
+                      highContrast: highContrast,
+                      isPill: true,
+                    ),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (hasMedia) ...[
+                            OrbitAlbumArt(
+                              smtcThumbnail: smtc.thumbnail,
+                              spotifyArtUrl:
+                                  spotifyState.currentTrack?.albumArtUrl,
+                              size: 20,
+                              borderRadius: 5,
+                              iconSize: 11,
+                            ),
+                            const SizedBox(width: 6),
+                            LedgeMusicBars(
+                              isPlaying: isPlaying,
+                              color: isPlaying ? _kLedgeBlue : _kLedgeWhite55,
+                              height: 12,
+                            ),
+                            const SizedBox(width: 8),
+                          ] else ...[
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: const BoxDecoration(
+                                color: _kLedgeBlue,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                          ],
+                          _PillStatChip(text: cpuLabel),
+                          const SizedBox(width: 4),
+                          _PillStatChip(text: ramLabel),
+                          if (runningAi.isNotEmpty) ...[
+                            const SizedBox(width: 7),
+                            for (var i = 0; i < runningAi.length && i < 3; i++) ...[
+                              if (i > 0) const SizedBox(width: 4),
+                              _TinyStatusDot(
+                                tone: _ideTone(ides, runningAi[i].source),
+                                tooltip:
+                                    '${_ideShortLabel(runningAi[i].source)}: ${_ideStatusLabel(runningAi[i], _ideTone(ides, runningAi[i].source))}',
+                              ),
+                            ],
+                          ],
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Ctrl+Space',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w500,
+                              color: _kLedgeWhite55,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (secondary != null) ...[
+                const SizedBox(width: 6),
+                _SecondaryActivityBubble(
+                  info: secondary,
+                  highContrast: highContrast,
+                  onTap: onOpenDashboard,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PillStatChip extends StatelessWidget {
+  final String text;
+
+  const _PillStatChip({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: _kLedgeWhite08,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: OrbitTokens.tabularStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// State 02: Expanded Top-Edge Quick-Access Strip (dynamic width + bubble)
+// ---------------------------------------------------------------------------
 class _ExpandedPillStrip extends ConsumerStatefulWidget {
   final VoidCallback onCollapse;
   final VoidCallback onExpandDashboard;
   final bool enableNativePolling;
+  final bool highContrast;
 
   const _ExpandedPillStrip({
     required this.onCollapse,
     required this.onExpandDashboard,
     this.enableNativePolling = true,
+    this.highContrast = false,
   });
 
   @override
@@ -892,7 +1056,7 @@ class _ExpandedPillStrip extends ConsumerStatefulWidget {
 class _ExpandedPillStripState extends ConsumerState<_ExpandedPillStrip> {
   double? _lastAppliedWidth;
 
-  Future<void> _syncStripWindowWidth(int runningAiCount) async {
+  Future<void> _syncStripWindowWidth(int runningAiCount, bool hasBubble) async {
     if (!mounted || !widget.enableNativePolling || !Platform.isWindows) return;
     if (ref.read(overlayModeProvider) != OverlayMode.strip) return;
 
@@ -914,17 +1078,25 @@ class _ExpandedPillStripState extends ConsumerState<_ExpandedPillStrip> {
       physicalRect.width / dpr,
       physicalRect.height / dpr,
     );
-    final maxStripW = (logicalMonitor.width - 32).clamp(320.0, 960.0);
-    final targetWidth = computeExpandedStripWidth(runningAiCount, maxWidth: maxStripW);
+    final maxStripW = (logicalMonitor.width - 32).clamp(320.0, 1000.0);
+    final extraBubble = hasBubble ? 38.0 : 0.0;
+    final targetWidth = (computeExpandedStripWidth(
+              runningAiCount,
+              maxWidth: maxStripW,
+            ) +
+            extraBubble)
+        .clamp(320.0, maxStripW);
 
-    if (_lastAppliedWidth != null && (_lastAppliedWidth! - targetWidth).abs() < 1.0) {
+    if (_lastAppliedWidth != null &&
+        (_lastAppliedWidth! - targetWidth).abs() < 1.0) {
       return;
     }
 
     final window = WindowManager.instance.getCurrent();
     if (window == null) return;
 
-    final height = OrbitOverlayWindowSizes.expandedStrip.height.clamp(0.0, logicalMonitor.height);
+    final height = OrbitOverlayWindowSizes.expandedStrip.height
+        .clamp(0.0, logicalMonitor.height);
     final left = logicalMonitor.left + (logicalMonitor.width - targetWidth) / 2;
     final top = logicalMonitor.top + 6;
 
@@ -938,199 +1110,276 @@ class _ExpandedPillStripState extends ConsumerState<_ExpandedPillStrip> {
   Widget build(BuildContext context) {
     final metrics = ref.watch(systemMetricsProvider).value;
     final ides = ref.watch(detectedIdesProvider).value;
-    final a11y = ref.watch(accessibilityOverridesProvider);
+    final power = ref.watch(powerStatusProvider).value;
     final overlayMode = ref.watch(overlayModeProvider);
 
-    final cpu = metrics?.cpuPercent != null ? '${metrics!.cpuPercent!.round()}%' : '--';
-    final ram = metrics?.ramPercent != null ? '${metrics!.ramPercent!.round()}%' : '--';
+    final cpu =
+        metrics?.cpuPercent != null ? '${metrics!.cpuPercent!.round()}%' : '--';
+    final ram =
+        metrics?.ramPercent != null ? '${metrics!.ramPercent!.round()}%' : '--';
     final gpu = (metrics?.gpuAvailable == true && metrics?.gpuPercent != null)
         ? '${metrics!.gpuPercent!.round()}%'
         : 'N/A';
 
     final spotifyState = ref.watch(spotifyProvider);
     final smtc = ref.watch(smtcProvider);
+    final hasMedia = spotifyState.currentTrack != null || smtc.hasTrack;
     final isPlayingNow = spotifyState.currentTrack?.isPlaying ?? smtc.isPlaying;
     final mediaLabel = spotifyState.currentTrack != null
         ? spotifyState.currentTrack!.title
         : (smtc.hasTrack ? smtc.title : 'No active media');
+    final mediaAlbum = spotifyState.currentTrack != null
+        ? spotifyState.currentTrack!.album
+        : smtc.album;
 
     final runningAi = (ides ?? const <DetectedIdeStatus>[])
         .where((i) => i.isRunning)
         .toList();
 
+    final secondary = _resolveSecondaryActivity(
+      hasMedia: hasMedia,
+      isPlaying: isPlayingNow,
+      runningAi: runningAi,
+      onCharging: power?.isAvailable == true && power!.isOnAc,
+    );
+
     if (widget.enableNativePolling &&
         Platform.isWindows &&
         overlayMode == OverlayMode.strip) {
       final count = runningAi.length;
+      final hasBubble = secondary != null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _syncStripWindowWidth(count);
+        _syncStripWindowWidth(count, hasBubble);
       });
     }
 
-    final mediaAlbum = spotifyState.currentTrack != null
-        ? spotifyState.currentTrack!.album
-        : smtc.album;
-
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: a11y.highContrast
-              ? Colors.black
-              : const Color(0xF50E1218),
-          borderRadius: BorderRadius.circular(OrbitTokens.radiusLg),
-          border: Border.all(
-            color: a11y.highContrast
-                ? Colors.white
-                : const Color(0x24FFFFFF),
-            width: a11y.highContrast ? 2 : 1,
-          ),
-        ),
-        child: Center(
-          child: SizedBox(
-            height: 56,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // System stats (CPU, RAM, GPU)
-                    _MetricChip(label: 'CPU', value: cpu),
-                    const SizedBox(width: 6),
-                    _MetricChip(label: 'RAM', value: ram),
-                    const SizedBox(width: 6),
-                    _MetricChip(label: 'GPU', value: gpu),
-                    const _StripDivider(),
-                    // Media peek: album cover + song title + album name + Prev/Play/Next
-                    OrbitAlbumArt(
-                      smtcThumbnail: smtc.thumbnail,
-                      spotifyArtUrl: spotifyState.currentTrack?.albumArtUrl,
-                      size: 34,
-                      borderRadius: 6,
-                      iconSize: 16,
-                    ),
-                    const SizedBox(width: 8),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 160),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            mediaLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: OrbitTokens.textPrimary,
-                            ),
-                          ),
-                          if (mediaAlbum.isNotEmpty)
+      body: Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Container(
+                height: 58,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: _ledgeSurfaceDecoration(
+                  radius: 29,
+                  highContrast: widget.highContrast,
+                  isPill: true,
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      OrbitAlbumArt(
+                        smtcThumbnail: smtc.thumbnail,
+                        spotifyArtUrl: spotifyState.currentTrack?.albumArtUrl,
+                        size: 34,
+                        borderRadius: 8,
+                        iconSize: 16,
+                      ),
+                      const SizedBox(width: 8),
+                      LedgeMusicBars(
+                        isPlaying: isPlayingNow,
+                        color: isPlayingNow ? _kLedgeBlue : _kLedgeWhite55,
+                        height: 14,
+                      ),
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 150),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              mediaAlbum,
+                              mediaLabel,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 10,
-                                color: OrbitTokens.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
                               ),
                             ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    IconButton(
-                      tooltip: 'Previous track',
-                      icon: const Icon(Icons.skip_previous, size: 16),
-                      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                      padding: EdgeInsets.zero,
-                      onPressed: () async {
-                        if (spotifyState.isConnected && spotifyState.currentTrack != null) {
-                          await ref.read(spotifyProvider.notifier).previousTrack();
-                        } else if (!await ref.read(smtcProvider.notifier).previousTrack()) {
-                          await ref.read(nativeBridgeProvider).sendMediaAction(MediaControlAction.previous);
-                        }
-                      },
-                    ),
-                    IconButton(
-                      tooltip: 'Play / Pause media',
-                      icon: Icon(
-                        isPlayingNow ? Icons.pause : Icons.play_arrow,
-                        size: 18,
-                      ),
-                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                      padding: EdgeInsets.zero,
-                      onPressed: () async {
-                        if (spotifyState.isConnected && spotifyState.currentTrack != null) {
-                          await ref.read(spotifyProvider.notifier).togglePlayPause();
-                        } else if (!await ref.read(smtcProvider.notifier).togglePlayPause()) {
-                          await ref.read(nativeBridgeProvider).sendMediaAction(MediaControlAction.playPause);
-                        }
-                      },
-                    ),
-                    IconButton(
-                      tooltip: 'Next track',
-                      icon: const Icon(Icons.skip_next, size: 16),
-                      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                      padding: EdgeInsets.zero,
-                      onPressed: () async {
-                        if (spotifyState.isConnected && spotifyState.currentTrack != null) {
-                          await ref.read(spotifyProvider.notifier).nextTrack();
-                        } else if (!await ref.read(smtcProvider.notifier).nextTrack()) {
-                          await ref.read(nativeBridgeProvider).sendMediaAction(MediaControlAction.next);
-                        }
-                      },
-                    ),
-                    // Show ONLY currently running AI apps on the hover strip
-                    if (runningAi.isNotEmpty) ...[
-                      const _StripDivider(),
-                      for (final ide in runningAi) ...[
-                        _StripStatusPill(
-                          label: switch (ide.source) {
-                            'antigravity' => 'Antigravity',
-                            'claude_desktop' => 'Claude',
-                            'chatgpt_desktop' => 'ChatGPT',
-                            _ => ide.source,
-                          },
-                          tone: _ideTone(ides, ide.source),
+                            if (mediaAlbum.isNotEmpty)
+                              Text(
+                                mediaAlbum,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  color: _kLedgeWhite55,
+                                ),
+                              ),
+                          ],
                         ),
-                        const SizedBox(width: 6),
-                      ],
-                    ],
-                    const _StripDivider(),
-                    FilledButton.tonalIcon(
-                      onPressed: widget.onExpandDashboard,
-                      icon: const Icon(Icons.open_in_full, size: 13),
-                      label: const Text('Dashboard', style: TextStyle(fontSize: 11)),
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: 'Previous track',
+                        icon: const Icon(
+                          Icons.skip_previous,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                        constraints:
+                            const BoxConstraints(minWidth: 26, minHeight: 26),
+                        padding: EdgeInsets.zero,
+                        onPressed: () async {
+                          if (spotifyState.isConnected &&
+                              spotifyState.currentTrack != null) {
+                            await ref
+                                .read(spotifyProvider.notifier)
+                                .previousTrack();
+                          } else if (!await ref
+                              .read(smtcProvider.notifier)
+                              .previousTrack()) {
+                            await ref
+                                .read(nativeBridgeProvider)
+                                .sendMediaAction(MediaControlAction.previous);
+                          }
+                        },
+                      ),
+                      IconButton(
+                        tooltip: 'Play / Pause media',
+                        icon: Icon(
+                          isPlayingNow ? Icons.pause : Icons.play_arrow,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                        constraints:
+                            const BoxConstraints(minWidth: 28, minHeight: 28),
+                        padding: EdgeInsets.zero,
+                        onPressed: () async {
+                          if (spotifyState.isConnected &&
+                              spotifyState.currentTrack != null) {
+                            await ref
+                                .read(spotifyProvider.notifier)
+                                .togglePlayPause();
+                          } else if (!await ref
+                              .read(smtcProvider.notifier)
+                              .togglePlayPause()) {
+                            await ref
+                                .read(nativeBridgeProvider)
+                                .sendMediaAction(MediaControlAction.playPause);
+                          }
+                        },
+                      ),
+                      IconButton(
+                        tooltip: 'Next track',
+                        icon: const Icon(
+                          Icons.skip_next,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                        constraints:
+                            const BoxConstraints(minWidth: 26, minHeight: 26),
+                        padding: EdgeInsets.zero,
+                        onPressed: () async {
+                          if (spotifyState.isConnected &&
+                              spotifyState.currentTrack != null) {
+                            await ref
+                                .read(spotifyProvider.notifier)
+                                .nextTrack();
+                          } else if (!await ref
+                              .read(smtcProvider.notifier)
+                              .nextTrack()) {
+                            await ref
+                                .read(nativeBridgeProvider)
+                                .sendMediaAction(MediaControlAction.next);
+                          }
+                        },
+                      ),
+                      const _StripDivider(),
+                      _MetricChip(label: 'CPU', value: cpu),
+                      const SizedBox(width: 5),
+                      _MetricChip(label: 'RAM', value: ram),
+                      const SizedBox(width: 5),
+                      _MetricChip(label: 'GPU', value: gpu),
+                      if (runningAi.isNotEmpty) ...[
+                        const _StripDivider(),
+                        for (final ide in runningAi) ...[
+                          _StripStatusPill(
+                            label: _ideShortLabel(ide.source),
+                            statusText: _ideStatusLabel(
+                              ide,
+                              _ideTone(ides, ide.source),
+                            ),
+                            tone: _ideTone(ides, ide.source),
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                      ],
+                      const _StripDivider(),
+                      InkWell(
+                        onTap: widget.onExpandDashboard,
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _kLedgeBlue,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.open_in_full,
+                                size: 12,
+                                color: Colors.white,
+                              ),
+                              SizedBox(width: 5),
+                              Text(
+                                'Open',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
+            if (secondary != null) ...[
+              const SizedBox(width: 6),
+              _SecondaryActivityBubble(
+                info: secondary,
+                highContrast: widget.highContrast,
+                onTap: widget.onExpandDashboard,
+              ),
+            ],
+          ],
         ),
+      ),
     );
   }
 }
 
 class _StripDivider extends StatelessWidget {
-  const _StripDivider();
+  final double height;
+  final double margin;
+
+  const _StripDivider({this.height = 22, this.margin = 10});
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: 1,
-      height: 24,
-      margin: const EdgeInsets.symmetric(horizontal: 10),
-      color: OrbitTokens.borderHairline,
+      height: height,
+      margin: EdgeInsets.symmetric(horizontal: margin),
+      color: _kLedgeWhite10,
     );
   }
 }
@@ -1146,20 +1395,27 @@ class _MetricChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: OrbitTokens.bgElevated.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(OrbitTokens.radiusXs),
-        border: Border.all(color: OrbitTokens.borderHairline),
+        color: _kLedgeWhite08,
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: OrbitTokens.typeMicro),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w600,
+              color: _kLedgeWhite55,
+            ),
+          ),
           const SizedBox(width: 4),
           Text(
             value,
             style: OrbitTokens.tabularStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
+              color: Colors.white,
             ),
           ),
         ],
@@ -1176,12 +1432,13 @@ class _TinyStatusDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = _ledgeToneColor(tone);
     return Tooltip(
       message: tooltip,
       child: Container(
         width: 7,
         height: 7,
-        decoration: BoxDecoration(color: tone.color, shape: BoxShape.circle),
+        decoration: BoxDecoration(color: c, shape: BoxShape.circle),
       ),
     );
   }
@@ -1189,27 +1446,40 @@ class _TinyStatusDot extends StatelessWidget {
 
 class _StripStatusPill extends StatelessWidget {
   final String label;
+  final String? statusText;
   final OrbitStatusTone tone;
 
-  const _StripStatusPill({required this.label, required this.tone});
+  const _StripStatusPill({
+    required this.label,
+    required this.tone,
+    this.statusText,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final c = _ledgeToneColor(tone);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: tone.color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(OrbitTokens.radiusPill),
-        border: Border.all(color: tone.color.withValues(alpha: 0.35)),
+        color: c.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(tone.icon, size: 11, color: tone.color),
-          const SizedBox(width: 4),
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
           Text(
-            '$label · ${tone.label}',
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w500),
+            '$label · ${statusText ?? tone.label}',
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: Colors.white,
+            ),
           ),
         ],
       ),
@@ -1217,441 +1487,32 @@ class _StripStatusPill extends StatelessWidget {
   }
 }
 
-class _TopBarSyncButton extends ConsumerWidget {
-  const _TopBarSyncButton();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final sync = ref.watch(syncProvider);
-    return TextButton.icon(
-      onPressed: sync.syncing
-          ? null
-          : () => ref.read(syncProvider.notifier).syncNow(),
-      icon: sync.syncing
-          ? const SizedBox(
-              width: 13,
-              height: 13,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(Icons.sync, size: 15),
-      label: Text(
-        sync.pendingCount > 0 ? 'Sync (${sync.pendingCount})' : 'Synced',
-        style: const TextStyle(fontSize: 11),
-      ),
-    );
-  }
-}
-
-class _IslandMetricsText extends ConsumerWidget {
-  const _IslandMetricsText();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final metrics = ref.watch(systemMetricsProvider).value;
-    final cpu = metrics?.cpuPercent != null ? '${metrics!.cpuPercent!.round()}%' : '--';
-    final ram = metrics?.ramPercent != null ? '${metrics!.ramPercent!.round()}%' : '--';
-    final gpu = (metrics?.gpuAvailable == true && metrics?.gpuPercent != null)
-        ? '${metrics!.gpuPercent!.round()}%'
-        : 'N/A';
-
-    return Text(
-      'Orbit   CPU $cpu · RAM $ram · GPU $gpu',
-      style: OrbitTokens.tabularStyle(fontSize: 11),
-    );
-  }
-}
-
-class _IslandMediaSection extends ConsumerWidget {
-  const _IslandMediaSection();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final spotifyState = ref.watch(spotifyProvider);
-    final smtc = ref.watch(smtcProvider);
-    final islandMediaLabel = spotifyState.currentTrack != null
-        ? spotifyState.currentTrack!.title
-        : (smtc.hasTrack ? smtc.title : 'No active media');
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        OrbitAlbumArt(
-          smtcThumbnail: smtc.thumbnail,
-          spotifyArtUrl: spotifyState.currentTrack?.albumArtUrl,
-          size: 24,
-          borderRadius: 5,
-          iconSize: 13,
-        ),
-        const SizedBox(width: 6),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 140),
-          child: Text(
-            islandMediaLabel,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: OrbitTokens.textPrimary,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _IslandAgenticStatus extends ConsumerWidget {
-  const _IslandAgenticStatus();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final ides = ref.watch(detectedIdesProvider).value;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _StripStatusPill(
-          label: 'Antigravity',
-          tone: _ideTone(ides, 'antigravity'),
-        ),
-        const SizedBox(width: 6),
-        _StripStatusPill(
-          label: 'Claude',
-          tone: _ideTone(ides, 'claude_desktop'),
-        ),
-        const SizedBox(width: 6),
-        _StripStatusPill(
-          label: 'ChatGPT',
-          tone: _ideTone(ides, 'chatgpt_desktop'),
-        ),
-      ],
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
-// Screen 01: Customizable Dashboard Overlay (Stitch Dark Obsidian Glass)
+// State 03: Unified Orbit Island Nook + Elongated Home (OverlayMode.dashboard)
 // ---------------------------------------------------------------------------
-class _DashboardWorkspace extends ConsumerWidget {
-  final bool animateBackdrop;
-
-  const _DashboardWorkspace({required this.animateBackdrop});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final layouts = ref.watch(layoutsProvider);
-    final activeId = ref.watch(activeLayoutIdProvider);
-    final layoutMode = ref.watch(layoutModeProvider);
-    final editGrid = ref.watch(editGridProvider);
-    final power = ref.watch(powerStatusProvider).value;
-    final a11y = ref.watch(accessibilityOverridesProvider);
-
-    final onBattery = power != null && power.isAvailable && !power.isOnAc;
-    final lowBattery = onBattery && (power.batteryPercent ?? 100) <= 20;
-    final highContrast =
-        a11y.highContrast || (MediaQuery.maybeHighContrastOf(context) ?? false);
-    final reducedMotion =
-        a11y.reducedMotion || (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
-
-    final activeLayout = layouts.firstWhere(
-      (l) => l['id'] == activeId,
-      orElse: () => layouts.first,
-    );
-
-    final powerBadgeLabel = switch (power) {
-      null => 'Power ?',
-      PowerStatus(isAvailable: false) => 'Power ?',
-      PowerStatus(isOnAc: true) => 'Live Wallpaper: Active (AC)',
-      _ when lowBattery => 'Low Battery · Paused',
-      _ => 'Battery · Paused',
-    };
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: ClipRRect(
-        borderRadius: BorderRadius.circular(OrbitTokens.radiusLg),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: highContrast ? Colors.black : OrbitTokens.bgCanvas,
-            borderRadius: BorderRadius.circular(OrbitTokens.radiusLg),
-            border: Border.all(
-              color: highContrast ? Colors.white : OrbitTokens.borderHairline,
-            ),
-          ),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: OrbitBackdrop(
-                  animate: animateBackdrop,
-                  onBattery: onBattery,
-                  reducedMotion: reducedMotion,
-                  intensity: highContrast ? 0.0 : 0.45,
-                ),
-              ),
-              Column(
-                children: [
-                  // Top command bar
-                  OrbitGlassSurface(
-                    borderRadius: 0,
-                    fillColor: highContrast
-                        ? Colors.black
-                        : OrbitTokens.bgElevated.withValues(alpha: onBattery ? 0.96 : 0.78),
-                    borderColor: highContrast ? Colors.white : OrbitTokens.borderHairline,
-                    onBattery: onBattery,
-                    lowBattery: lowBattery,
-                    highContrast: highContrast,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              color: OrbitTokens.accentSubtle,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: OrbitTokens.accentPrimary.withValues(alpha: 0.5),
-                              ),
-                            ),
-                            child: const Icon(
-                              Icons.blur_circular,
-                              color: OrbitTokens.accentPrimary,
-                              size: 16,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'Orbit',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          DropdownButton<String>(
-                            value: activeLayout['id'] as String,
-                            underline: const SizedBox.shrink(),
-                            items: layouts
-                                .map((l) => DropdownMenuItem<String>(
-                                      value: l['id'] as String,
-                                      child: Text(
-                                        (l['name'] as String?) ?? 'Layout',
-                                        style: const TextStyle(fontSize: 12),
-                                      ),
-                                    ))
-                                .toList(),
-                            onChanged: (id) {
-                              if (id != null) {
-                                ref.read(activeLayoutIdProvider.notifier).select(id);
-                              }
-                            },
-                          ),
-                          TextButton.icon(
-                            onPressed: () => ref.read(editGridProvider.notifier).toggle(),
-                            icon: Icon(
-                              editGrid ? Icons.grid_on : Icons.grid_off_outlined,
-                              size: 15,
-                            ),
-                            label: Text(
-                              editGrid ? 'Grid On' : 'Edit Grid',
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                          ),
-                          const _TopBarSyncButton(),
-                          const SizedBox(width: 8),
-                          _StripStatusPill(
-                            label: powerBadgeLabel,
-                            tone: onBattery
-                                ? OrbitStatusTone.paused
-                                : (power?.isAvailable == true
-                                    ? OrbitStatusTone.done
-                                    : OrbitStatusTone.unknown),
-                          ),
-                          const SizedBox(width: 8),
-                          SegmentedButton<LayoutMode>(
-                            segments: const [
-                              ButtonSegment(
-                                value: LayoutMode.overlay,
-                                label: Text('Overlay', style: TextStyle(fontSize: 11)),
-                              ),
-                              ButtonSegment(
-                                value: LayoutMode.fullscreen,
-                                label: Text('Full-Screen', style: TextStyle(fontSize: 11)),
-                              ),
-                            ],
-                            selected: {layoutMode},
-                            showSelectedIcon: false,
-                            style: ButtonStyle(
-                              visualDensity: VisualDensity.compact,
-                              padding: WidgetStateProperty.all(
-                                const EdgeInsets.symmetric(horizontal: 8),
-                              ),
-                            ),
-                            onSelectionChanged: (next) {
-                              final target = next.first;
-                              ref.read(layoutModeProvider.notifier).setMode(target);
-                              if (target == LayoutMode.fullscreen) {
-                                ref
-                                    .read(orbitShellModeProvider.notifier)
-                                    .setMode(OrbitShellMode.fullScreenWorkspace);
-                              }
-                            },
-                          ),
-                          const SizedBox(width: 6),
-                          IconButton(
-                            tooltip: 'Enter Full-Screen Mode',
-                            icon: const Icon(Icons.fullscreen, size: 18),
-                            onPressed: () {
-                              ref
-                                  .read(layoutModeProvider.notifier)
-                                  .setMode(LayoutMode.fullscreen);
-                              ref
-                                  .read(orbitShellModeProvider.notifier)
-                                  .setMode(OrbitShellMode.fullScreenWorkspace);
-                            },
-                          ),
-                          IconButton(
-                            tooltip: 'Settings & Account',
-                            icon: const Icon(Icons.settings_outlined, size: 18),
-                            onPressed: () => showDialog(
-                              context: context,
-                              builder: (_) => const SettingsDialog(),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Collapse to Top Pill',
-                            icon: const Icon(Icons.keyboard_arrow_up, size: 18),
-                            onPressed: () => ref
-                                .read(orbitShellModeProvider.notifier)
-                                .setMode(OrbitShellMode.collapsedPill),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Embedded Dynamic Island summary strip (non-blurred for smooth scroll perf)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                    child: RepaintBoundary(
-                      child: OrbitGlassSurface(
-                        borderRadius: OrbitTokens.radiusPill,
-                        useBlur: false,
-                        fillColor: const Color(0xEB10141C),
-                        onBattery: onBattery,
-                        lowBattery: lowBattery,
-                        highContrast: highContrast,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: const BoxDecoration(
-                                  color: OrbitTokens.accentPrimary,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              const _IslandMetricsText(),
-                              const _StripDivider(),
-                              const _IslandMediaSection(),
-                              const _StripDivider(),
-                              InkWell(
-                                borderRadius: BorderRadius.circular(OrbitTokens.radiusXs),
-                                onTap: () => _openVoiceDialog(context, ref),
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                                  child: Icon(Icons.mic_none, size: 14, color: OrbitTokens.textSecondary),
-                                ),
-                              ),
-                              const _StripDivider(),
-                              const _IslandAgenticStatus(),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  // Main content: SAME Stitch Bento grid with in-place Edit Grid controls
-                  Expanded(
-                    child: _StitchBentoGrid(
-                      isEditing: editGrid,
-                      onDoneEditing: () => ref.read(editGridProvider.notifier).toggle(),
-                      onBattery: onBattery,
-                      lowBattery: lowBattery,
-                      highContrast: highContrast,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _BentoItemSpec {
-  final String id;
-  final String title;
-  final IconData icon;
-  final double height;
-  final Widget child;
-
-  const _BentoItemSpec({
-    required this.id,
-    required this.title,
-    required this.icon,
-    required this.height,
-    required this.child,
-  });
-}
-
-class _StitchBentoGrid extends ConsumerStatefulWidget {
-  final bool isEditing;
-  final VoidCallback onDoneEditing;
-  final bool onBattery;
-  final bool lowBattery;
+class _DynamicLedgeDashboard extends ConsumerStatefulWidget {
+  final bool enableNativePolling;
   final bool highContrast;
 
-  const _StitchBentoGrid({
-    required this.isEditing,
-    required this.onDoneEditing,
-    required this.onBattery,
-    required this.lowBattery,
+  const _DynamicLedgeDashboard({
+    required this.enableNativePolling,
     required this.highContrast,
   });
 
   @override
-  ConsumerState<_StitchBentoGrid> createState() => _StitchBentoGridState();
+  ConsumerState<_DynamicLedgeDashboard> createState() =>
+      _DynamicLedgeDashboardState();
 }
 
-class _StitchBentoGridState extends ConsumerState<_StitchBentoGrid> {
-  static const List<String> _defaultOrder = [
-    'focus',
-    'system',
-    'tasks',
-    'notes',
-    'spotify',
-    'ai',
-    'git',
-    'ports',
-  ];
+class _DynamicLedgeDashboardState
+    extends ConsumerState<_DynamicLedgeDashboard> {
+  _LedgeTab _activeTab = _LedgeTab.home;
+  bool _elongated = true;
 
-  List<String> _order = List<String>.from(_defaultOrder);
-  final Set<String> _hidden = <String>{};
   List<LocalPortEntry> _ports = const [];
   List<GitRepoEntry> _gitRepos = const [];
   final _gitPathCtrl = TextEditingController();
+  final _trayPathCtrl = TextEditingController();
   Timer? _portsTimer;
   Timer? _gitTimer;
 
@@ -1673,6 +1534,7 @@ class _StitchBentoGridState extends ConsumerState<_StitchBentoGrid> {
     _portsTimer?.cancel();
     _gitTimer?.cancel();
     _gitPathCtrl.dispose();
+    _trayPathCtrl.dispose();
     super.dispose();
   }
 
@@ -1718,66 +1580,914 @@ class _StitchBentoGridState extends ConsumerState<_StitchBentoGrid> {
     }
   }
 
-  void _moveCard(String id, int delta) {
-    final idx = _order.indexOf(id);
-    final next = idx + delta;
-    if (idx < 0 || next < 0 || next >= _order.length) return;
-    setState(() {
-      final item = _order.removeAt(idx);
-      _order.insert(next, item);
-    });
+  Future<void> _promptAddTrayFile() async {
+    _trayPathCtrl.clear();
+    final path = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: _kLedgeBlack,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: _kLedgeWhite18, width: 0.75),
+        ),
+        title: const Text(
+          'Add File Link to Tray',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+        content: TextField(
+          controller: _trayPathCtrl,
+          autofocus: true,
+          style: const TextStyle(fontSize: 12.5, color: Colors.white),
+          decoration: const InputDecoration(
+            hintText: 'C:\\path\\to\\file.ext',
+            isDense: true,
+          ),
+          onSubmitted: (v) => Navigator.of(dialogCtx).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: _kLedgeBlue,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(_trayPathCtrl.text),
+            child: const Text('Add Link'),
+          ),
+        ],
+      ),
+    );
+    if (path != null && path.trim().isNotEmpty) {
+      ref.read(ledgeTrayProvider.notifier).addPath(path);
+    }
   }
 
-  void _resetLayout() {
-    setState(() {
-      _order = List<String>.from(_defaultOrder);
-      _hidden.clear();
-    });
+  List<LedgeLauncherTile> _buildLauncherTiles(
+    BuildContext context,
+    SystemMetricsSnapshot? metrics,
+    PowerStatus? power,
+  ) {
+    final mixer = ref.watch(ambientMixerProvider);
+    final spotifyState = ref.watch(spotifyProvider);
+    final smtc = ref.watch(smtcProvider);
+    final mediaPlaying = spotifyState.currentTrack?.isPlaying ?? smtc.isPlaying;
+
+    return [
+      LedgeLauncherTile(
+        id: 'timer',
+        label: 'Timer',
+        icon: Icons.timer_outlined,
+        tint: _kLedgeOrange,
+        onTap: () => setState(() => _activeTab = _LedgeTab.home),
+      ),
+      LedgeLauncherTile(
+        id: 'notes',
+        label: 'Notes',
+        icon: Icons.note_alt_outlined,
+        tint: _kLedgeYellow,
+        onTap: () => setState(() => _activeTab = _LedgeTab.notes),
+      ),
+      LedgeLauncherTile(
+        id: 'tray',
+        label: 'Tray',
+        icon: Icons.inbox_outlined,
+        tint: _kLedgeBlue,
+        isActive: ref.watch(ledgeTrayProvider).isNotEmpty,
+        onTap: () => setState(() => _activeTab = _LedgeTab.tray),
+      ),
+      LedgeLauncherTile(
+        id: 'clipboard',
+        label: 'Clipboard',
+        icon: Icons.content_paste_outlined,
+        tint: _kLedgeBlue,
+        isActive: ref.watch(ledgeClipboardProvider).isNotEmpty,
+        onTap: () => setState(() => _activeTab = _LedgeTab.clipboard),
+      ),
+      LedgeLauncherTile(
+        id: 'stats',
+        label: 'Stats',
+        icon: Icons.speed_outlined,
+        tint: _kLedgeGreen,
+        isActive: metrics?.cpuPercent != null,
+        onTap: () => setState(() => _activeTab = _LedgeTab.stats),
+      ),
+      LedgeLauncherTile(
+        id: 'voice',
+        label: 'Voice AI',
+        icon: Icons.mic_none_rounded,
+        tint: _kLedgeOrange,
+        activeDotColor: _kLedgeOrange,
+        onTap: () => _openVoiceDialog(context, ref),
+      ),
+      LedgeLauncherTile(
+        id: 'music',
+        label: 'Music',
+        icon: Icons.graphic_eq_rounded,
+        tint: _kLedgeGreen,
+        isActive: mediaPlaying,
+        onTap: () async {
+          if (spotifyState.isConnected && spotifyState.currentTrack != null) {
+            await ref.read(spotifyProvider.notifier).togglePlayPause();
+          } else if (!await ref.read(smtcProvider.notifier).togglePlayPause()) {
+            await ref
+                .read(nativeBridgeProvider)
+                .sendMediaAction(MediaControlAction.playPause);
+          }
+        },
+      ),
+      LedgeLauncherTile(
+        id: 'ambient',
+        label: 'Ambient',
+        icon: Icons.water_drop_outlined,
+        tint: _kLedgeBlue,
+        isActive: mixer.isPlaying,
+        onTap: () => ref.read(ambientMixerProvider.notifier).toggleMaster(),
+      ),
+      LedgeLauncherTile(
+        id: 'fullscreen',
+        label: 'Full-Screen',
+        icon: Icons.fullscreen_rounded,
+        tint: _kLedgeYellow,
+        isActive: power?.isOnAc == true,
+        onTap: () {
+          ref.read(layoutModeProvider.notifier).setMode(LayoutMode.fullscreen);
+          ref
+              .read(orbitShellModeProvider.notifier)
+              .setMode(OrbitShellMode.fullScreenWorkspace);
+        },
+      ),
+      LedgeLauncherTile(
+        id: 'settings',
+        label: 'Settings',
+        icon: Icons.settings_outlined,
+        tint: _kLedgeWhite55,
+        onTap: () => showDialog(
+          context: context,
+          builder: (_) => const SettingsDialog(),
+        ),
+      ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final specs = <String, _BentoItemSpec>{
-      'focus': const _BentoItemSpec(
-        id: 'focus',
-        title: 'FOCUS TIMER',
-        icon: Icons.timer_outlined,
-        height: 255,
-        child: FocusWidget(),
+    final metrics = ref.watch(systemMetricsProvider).value;
+    final power = ref.watch(powerStatusProvider).value;
+    final sync = ref.watch(syncProvider);
+    final spotifyState = ref.watch(spotifyProvider);
+    final smtc = ref.watch(smtcProvider);
+    final isPlaying = spotifyState.currentTrack?.isPlaying ?? smtc.isPlaying;
+    final statsSnapshot = _buildStatsSnapshot(metrics, power);
+
+    final useElongatedHome = _elongated && _activeTab == _LedgeTab.home;
+    final maxShellWidth = useElongatedHome ? 1240.0 : 560.0;
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxShellWidth),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              decoration: _ledgeSurfaceDecoration(
+                radius: useElongatedHome ? 30 : 34,
+                highContrast: widget.highContrast,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Top Tab Strip (Orbit Island layout: NO search pill, NO Agentic Hub card)
+                  _LedgeTopTabStrip(
+                    activeTab: _activeTab,
+                    elongated: _elongated,
+                    isPlaying: isPlaying,
+                    syncPending: sync.pendingCount,
+                    syncing: sync.syncing,
+                    onSelectTab: (tab) => setState(() => _activeTab = tab),
+                    onToggleElongated: () =>
+                        setState(() => _elongated = !_elongated),
+                    onVoiceTap: () => _openVoiceDialog(context, ref),
+                    onFullscreenTap: () {
+                      ref
+                          .read(layoutModeProvider.notifier)
+                          .setMode(LayoutMode.fullscreen);
+                      ref
+                          .read(orbitShellModeProvider.notifier)
+                          .setMode(OrbitShellMode.fullScreenWorkspace);
+                    },
+                    onSettingsTap: () => showDialog(
+                      context: context,
+                      builder: (_) => const SettingsDialog(),
+                    ),
+                    onCollapseTap: () => ref
+                        .read(orbitShellModeProvider.notifier)
+                        .setMode(OrbitShellMode.collapsedPill),
+                    onSyncTap: sync.syncing
+                        ? null
+                        : () => ref.read(syncProvider.notifier).syncNow(),
+                  ),
+                  const Divider(height: 1, thickness: 1, color: _kLedgeWhite10),
+
+                  // Dynamic body view
+                  Flexible(
+                    child: switch (_activeTab) {
+                      _LedgeTab.home when _elongated => _ElongatedHomeBody(
+                          statsSnapshot: statsSnapshot,
+                          isPlaying: isPlaying,
+                          ports: _ports,
+                          gitRepos: _gitRepos,
+                          gitPathCtrl: _gitPathCtrl,
+                          onAddGitRepo: _addGitRepo,
+                          onRemoveGitRepo: _removeGitRepo,
+                          onDetectRepos: _detectEditorRepos,
+                          onRefreshPorts: _refreshPorts,
+                          onCopyUrl: (url) =>
+                              Clipboard.setData(ClipboardData(text: url)),
+                          onOpenUrl: (url) => ref
+                              .read(nativeBridgeProvider)
+                              .launchTarget(type: 'url', target: url),
+                        ),
+                      _LedgeTab.home => _CompactHomeNook(
+                          isPlaying: isPlaying,
+                          statsSnapshot: statsSnapshot,
+                          onOpenStats: () =>
+                              setState(() => _activeTab = _LedgeTab.stats),
+                          onOpenNotes: () =>
+                              setState(() => _activeTab = _LedgeTab.notes),
+                        ),
+                      _LedgeTab.tray => LedgeTrayView(
+                          onAddFile: _promptAddTrayFile,
+                          onOpenItem: (item) => ref
+                              .read(nativeBridgeProvider)
+                              .launchTarget(type: 'file', target: item.path),
+                        ),
+                      _LedgeTab.clipboard => LedgeClipboardView(
+                          onCopy: (item) {
+                            Clipboard.setData(ClipboardData(text: item.text));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Copied to clipboard'),
+                                duration: Duration(seconds: 1),
+                              ),
+                            );
+                          },
+                        ),
+                      _LedgeTab.notes => SizedBox(
+                          height: 190,
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: _kLedgeWhite08,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const NotesWidget(),
+                            ),
+                          ),
+                        ),
+                      _LedgeTab.stats => LedgeStatsView(snapshot: statsSnapshot),
+                      _LedgeTab.grid => LedgeLauncherGrid(
+                          tiles: _buildLauncherTiles(context, metrics, power),
+                        ),
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
-      'system': const _BentoItemSpec(
-        id: 'system',
-        title: 'SYSTEM TELEMETRY',
-        icon: Icons.monitor_heart_outlined,
-        height: 255,
-        child: SystemMediaWidget(),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Top Tab Strip
+// ---------------------------------------------------------------------------
+class _LedgeTopTabStrip extends StatelessWidget {
+  final _LedgeTab activeTab;
+  final bool elongated;
+  final bool isPlaying;
+  final int syncPending;
+  final bool syncing;
+  final ValueChanged<_LedgeTab> onSelectTab;
+  final VoidCallback onToggleElongated;
+  final VoidCallback onVoiceTap;
+  final VoidCallback onFullscreenTap;
+  final VoidCallback onSettingsTap;
+  final VoidCallback onCollapseTap;
+  final VoidCallback? onSyncTap;
+
+  const _LedgeTopTabStrip({
+    required this.activeTab,
+    required this.elongated,
+    required this.isPlaying,
+    required this.syncPending,
+    required this.syncing,
+    required this.onSelectTab,
+    required this.onToggleElongated,
+    required this.onVoiceTap,
+    required this.onFullscreenTap,
+    required this.onSettingsTap,
+    required this.onCollapseTap,
+    required this.onSyncTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      color: _kLedgeBlack,
+      child: Row(
+        children: [
+          // Brand mark ('Orbit' anchor for test compatibility)
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: isPlaying ? _kLedgeGreen : _kLedgeBlue,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 7),
+          const Text(
+            'Orbit',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+              letterSpacing: -0.2,
+            ),
+          ),
+          const _StripDivider(height: 16, margin: 10),
+
+          // Left tabs: Home, Tray, Clipboard
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _LedgeTabPill(
+                    icon: Icons.home_rounded,
+                    label: 'Home',
+                    selected: activeTab == _LedgeTab.home,
+                    onTap: () => onSelectTab(_LedgeTab.home),
+                  ),
+                  const SizedBox(width: 4),
+                  _LedgeTabPill(
+                    icon: Icons.inbox_rounded,
+                    label: 'Tray',
+                    selected: activeTab == _LedgeTab.tray,
+                    onTap: () => onSelectTab(_LedgeTab.tray),
+                  ),
+                  const SizedBox(width: 4),
+                  _LedgeTabPill(
+                    icon: Icons.content_paste_rounded,
+                    label: 'Clipboard',
+                    selected: activeTab == _LedgeTab.clipboard,
+                    onTap: () => onSelectTab(_LedgeTab.clipboard),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(width: 8),
+
+          // Right controls: Notes, Voice, Grid, Elongated/Compact, Full-Screen, Settings, Collapse
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (syncPending > 0 || syncing) ...[
+                _LedgeIconAction(
+                  icon: syncing ? Icons.sync : Icons.cloud_upload_outlined,
+                  tooltip: syncing ? 'Syncing…' : 'Sync ($syncPending pending)',
+                  active: false,
+                  tint: _kLedgeBlue,
+                  onTap: onSyncTap,
+                ),
+                const SizedBox(width: 2),
+              ],
+              _LedgeIconAction(
+                icon: Icons.note_alt_outlined,
+                tooltip: 'Notes',
+                active: activeTab == _LedgeTab.notes,
+                onTap: () => onSelectTab(_LedgeTab.notes),
+              ),
+              const SizedBox(width: 2),
+              _LedgeIconAction(
+                icon: Icons.mic_none_rounded,
+                tooltip: 'Voice Control',
+                active: false,
+                tint: _kLedgeOrange,
+                onTap: onVoiceTap,
+              ),
+              const SizedBox(width: 2),
+              _LedgeIconAction(
+                icon: Icons.grid_view_rounded,
+                tooltip: 'Launcher Grid (5×2)',
+                active: activeTab == _LedgeTab.grid,
+                onTap: () => onSelectTab(_LedgeTab.grid),
+              ),
+              const SizedBox(width: 2),
+              _LedgeIconAction(
+                icon: elongated
+                    ? Icons.view_compact_outlined
+                    : Icons.view_stream_outlined,
+                tooltip: elongated
+                    ? 'Switch to Compact Nook (560px)'
+                    : 'Switch to Elongated Home (1240px)',
+                active: elongated,
+                onTap: onToggleElongated,
+              ),
+              const SizedBox(width: 2),
+              _LedgeIconAction(
+                icon: Icons.fullscreen_rounded,
+                tooltip: 'Enter Full-Screen Mode',
+                active: false,
+                onTap: onFullscreenTap,
+              ),
+              const SizedBox(width: 2),
+              _LedgeIconAction(
+                icon: Icons.settings_outlined,
+                tooltip: 'Settings & Account',
+                active: false,
+                onTap: onSettingsTap,
+              ),
+              const SizedBox(width: 2),
+              _LedgeIconAction(
+                icon: Icons.keyboard_arrow_up_rounded,
+                tooltip: 'Collapse to Pill',
+                active: false,
+                onTap: onCollapseTap,
+              ),
+            ],
+          ),
+        ],
       ),
-      'tasks': const _BentoItemSpec(
-        id: 'tasks',
-        title: 'TASKS',
-        icon: Icons.check_circle_outline,
-        height: 290,
-        child: TasksWidget(),
+    );
+  }
+}
+
+class _LedgeTabPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _LedgeTabPill({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.symmetric(
+            horizontal: selected ? 10 : 8,
+            vertical: 5,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? _kLedgeWhite18 : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: selected ? Colors.white : _kLedgeWhite55,
+              ),
+              if (selected) ...[
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
-      'notes': const _BentoItemSpec(
-        id: 'notes',
-        title: 'NOTES',
-        icon: Icons.note_alt_outlined,
-        height: 290,
-        child: NotesWidget(),
+    );
+  }
+}
+
+class _LedgeIconAction extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final bool active;
+  final Color? tint;
+  final VoidCallback? onTap;
+
+  const _LedgeIconAction({
+    required this.icon,
+    required this.tooltip,
+    required this.active,
+    this.tint,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? (tint ?? _kLedgeBlue) : (tint ?? _kLedgeWhite55);
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: active ? _kLedgeWhite18 : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, size: 15, color: color),
+        ),
       ),
-      'spotify': const _BentoItemSpec(
-        id: 'spotify',
-        title: 'SPOTIFY',
-        icon: Icons.album_outlined,
-        height: 290,
-        child: SingleChildScrollView(child: SpotifyWidget()),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Elongated Home Tab (default wide hairline-divided strip, up to 1240px)
+// ---------------------------------------------------------------------------
+class _ElongatedHomeBody extends StatelessWidget {
+  final LedgeStatsSnapshot statsSnapshot;
+  final bool isPlaying;
+  final List<LocalPortEntry> ports;
+  final List<GitRepoEntry> gitRepos;
+  final TextEditingController gitPathCtrl;
+  final ValueChanged<String> onAddGitRepo;
+  final ValueChanged<String> onRemoveGitRepo;
+  final VoidCallback onDetectRepos;
+  final VoidCallback onRefreshPorts;
+  final ValueChanged<String> onCopyUrl;
+  final ValueChanged<String> onOpenUrl;
+
+  const _ElongatedHomeBody({
+    required this.statsSnapshot,
+    required this.isPlaying,
+    required this.ports,
+    required this.gitRepos,
+    required this.gitPathCtrl,
+    required this.onAddGitRepo,
+    required this.onRemoveGitRepo,
+    required this.onDetectRepos,
+    required this.onRefreshPorts,
+    required this.onCopyUrl,
+    required this.onOpenUrl,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Top horizontal hairline-divided strip: Music | Timer | Tasks | Notes | Stats
+          SizedBox(
+            height: 315,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 1180) {
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      height: 315,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            width: 245,
+                            child: _MusicSection(isPlaying: isPlaying),
+                          ),
+                          const _VerticalHairline(),
+                          const SizedBox(
+                            width: 215,
+                            child: _LedgeSectionColumn(
+                              title: 'FOCUS TIMER',
+                              accent: _kLedgeOrange,
+                              child: FocusWidget(),
+                            ),
+                          ),
+                          const _VerticalHairline(),
+                          const SizedBox(
+                            width: 245,
+                            child: _LedgeSectionColumn(
+                              title: 'TASKS',
+                              accent: _kLedgeBlue,
+                              child: TasksWidget(),
+                            ),
+                          ),
+                          const _VerticalHairline(),
+                          SizedBox(
+                            width: 225,
+                            child: _NotesSectionCard(),
+                          ),
+                          const _VerticalHairline(),
+                          SizedBox(
+                            width: 300,
+                            child: _StatsSection(snapshot: statsSnapshot),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 24,
+                      child: _MusicSection(isPlaying: isPlaying),
+                    ),
+                    const _VerticalHairline(),
+                    const Expanded(
+                      flex: 20,
+                      child: _LedgeSectionColumn(
+                        title: 'FOCUS TIMER',
+                        accent: _kLedgeOrange,
+                        child: FocusWidget(),
+                      ),
+                    ),
+                    const _VerticalHairline(),
+                    const Expanded(
+                      flex: 24,
+                      child: _LedgeSectionColumn(
+                        title: 'TASKS',
+                        accent: _kLedgeBlue,
+                        child: TasksWidget(),
+                      ),
+                    ),
+                    const _VerticalHairline(),
+                    Expanded(
+                      flex: 21,
+                      child: _NotesSectionCard(),
+                    ),
+                    const _VerticalHairline(),
+                    Expanded(
+                      flex: 25,
+                      child: _StatsSection(snapshot: statsSnapshot),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, thickness: 1, color: _kLedgeWhite10),
+          ),
+
+          // Lower horizontal hairline-divided strip: Local Dev | Orbit AI (prominent wide panel)
+          SizedBox(
+            height: 300,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  flex: 42,
+                  child: _LocalDevSection(
+                    ports: ports,
+                    gitRepos: gitRepos,
+                    gitPathCtrl: gitPathCtrl,
+                    onAddGitRepo: onAddGitRepo,
+                    onRemoveGitRepo: onRemoveGitRepo,
+                    onDetectRepos: onDetectRepos,
+                    onRefreshPorts: onRefreshPorts,
+                    onCopyUrl: onCopyUrl,
+                    onOpenUrl: onOpenUrl,
+                  ),
+                ),
+                const _VerticalHairline(),
+                const Expanded(
+                  flex: 58,
+                  child: _LedgeSectionColumn(
+                    title: 'ORBIT AI',
+                    accent: _kLedgeBlue,
+                    child: AiCompanionWidget(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
-      'git': _BentoItemSpec(
-        id: 'git',
-        title: 'LOCAL GIT REPO',
-        icon: Icons.source_outlined,
-        height: 245,
+    );
+  }
+}
+
+class _VerticalHairline extends StatelessWidget {
+  const _VerticalHairline();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      margin: const EdgeInsets.symmetric(horizontal: 14),
+      color: _kLedgeWhite10,
+    );
+  }
+}
+
+class _LedgeSectionColumn extends StatelessWidget {
+  final String title;
+  final Color accent;
+  final Widget? trailing;
+  final Widget child;
+
+  const _LedgeSectionColumn({
+    required this.title,
+    required this.accent,
+    required this.child,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.7,
+                  color: _kLedgeWhite55,
+                ),
+              ),
+            ),
+            ?trailing,
+          ],
+        ),
+        const SizedBox(height: 8),
+        Expanded(child: child),
+      ],
+    );
+  }
+}
+
+class _MusicSection extends StatelessWidget {
+  final bool isPlaying;
+
+  const _MusicSection({required this.isPlaying});
+
+  @override
+  Widget build(BuildContext context) {
+    return _LedgeSectionColumn(
+      title: 'MUSIC',
+      accent: isPlaying ? _kLedgeGreen : _kLedgeWhite55,
+      trailing: LedgeMusicBars(
+        isPlaying: isPlaying,
+        color: isPlaying ? _kLedgeGreen : _kLedgeWhite55,
+        height: 11,
+      ),
+      child: const SingleChildScrollView(child: SpotifyWidget()),
+    );
+  }
+}
+
+class _NotesSectionCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return _LedgeSectionColumn(
+      title: 'NOTES',
+      accent: _kLedgeYellow,
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: _kLedgeWhite08,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const NotesWidget(),
+      ),
+    );
+  }
+}
+
+class _StatsSection extends StatelessWidget {
+  final LedgeStatsSnapshot snapshot;
+
+  const _StatsSection({required this.snapshot});
+
+  @override
+  Widget build(BuildContext context) {
+    return _LedgeSectionColumn(
+      title: 'STATS',
+      accent: _kLedgeGreen,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LedgeStatsView(snapshot: snapshot),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LocalDevSection extends StatelessWidget {
+  final List<LocalPortEntry> ports;
+  final List<GitRepoEntry> gitRepos;
+  final TextEditingController gitPathCtrl;
+  final ValueChanged<String> onAddGitRepo;
+  final ValueChanged<String> onRemoveGitRepo;
+  final VoidCallback onDetectRepos;
+  final VoidCallback onRefreshPorts;
+  final ValueChanged<String> onCopyUrl;
+  final ValueChanged<String> onOpenUrl;
+
+  const _LocalDevSection({
+    required this.ports,
+    required this.gitRepos,
+    required this.gitPathCtrl,
+    required this.onAddGitRepo,
+    required this.onRemoveGitRepo,
+    required this.onDetectRepos,
+    required this.onRefreshPorts,
+    required this.onCopyUrl,
+    required this.onOpenUrl,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _LedgeSectionColumn(
+      title: 'LOCAL DEV',
+      accent: _kLedgeBlue,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: onDetectRepos,
+            borderRadius: BorderRadius.circular(6),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              child: Text(
+                'Detect',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: _kLedgeBlue,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Refresh git & ports',
+            icon: const Icon(Icons.refresh, size: 13, color: _kLedgeWhite55),
+            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+            padding: EdgeInsets.zero,
+            onPressed: () {
+              onDetectRepos();
+              onRefreshPorts();
+            },
+          ),
+        ],
+      ),
+      child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1785,313 +2495,165 @@ class _StitchBentoGridState extends ConsumerState<_StitchBentoGrid> {
               children: [
                 Expanded(
                   child: TextField(
-                    controller: _gitPathCtrl,
-                    style: const TextStyle(fontSize: 11),
+                    controller: gitPathCtrl,
+                    style: const TextStyle(fontSize: 11, color: Colors.white),
                     decoration: const InputDecoration(
                       hintText: 'Repo folder path...',
                       isDense: true,
+                      filled: true,
+                      fillColor: _kLedgeWhite08,
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(8)),
+                        borderSide: BorderSide.none,
+                      ),
                     ),
                     onSubmitted: (v) {
-                      _addGitRepo(v);
-                      _gitPathCtrl.clear();
+                      onAddGitRepo(v);
+                      gitPathCtrl.clear();
                     },
                   ),
-                ),
-                const SizedBox(width: 6),
-                TextButton(
-                  onPressed: _detectEditorRepos,
-                  child: const Text('Detect', style: TextStyle(fontSize: 11)),
-                ),
-                IconButton(
-                  tooltip: 'Refresh git repositories',
-                  icon: const Icon(Icons.refresh, size: 15),
-                  constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                  padding: EdgeInsets.zero,
-                  onPressed: _detectEditorRepos,
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            Expanded(
-              child: SingleChildScrollView(
-                child: GitRepoStatusWidget(
-                  optedInRepos: _gitRepos,
-                  onRemoveRepo: _removeGitRepo,
-                ),
-              ),
+            GitRepoStatusWidget(
+              optedInRepos: gitRepos,
+              onRemoveRepo: onRemoveGitRepo,
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Divider(height: 1, thickness: 1, color: _kLedgeWhite10),
+            ),
+            LocalhostPortMonitorWidget(
+              entries: ports,
+              onCopyUrl: onCopyUrl,
+              onOpenUrl: onOpenUrl,
             ),
           ],
         ),
       ),
-      'ports': _BentoItemSpec(
-        id: 'ports',
-        title: 'LOCALHOST PORTS',
-        icon: Icons.lan_outlined,
-        height: 245,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(
-                  '${_ports.length} active port(s)',
-                  style: const TextStyle(fontSize: 11, color: OrbitTokens.textSecondary),
-                ),
-                const Spacer(),
-                IconButton(
-                  tooltip: 'Refresh localhost ports',
-                  icon: const Icon(Icons.refresh, size: 15),
-                  constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                  padding: EdgeInsets.zero,
-                  onPressed: _refreshPorts,
-                ),
-              ],
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                child: LocalhostPortMonitorWidget(
-                  entries: _ports,
-                  onCopyUrl: (url) => Clipboard.setData(ClipboardData(text: url)),
-                  onOpenUrl: (url) => ref
-                      .read(nativeBridgeProvider)
-                      .launchTarget(type: 'url', target: url),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-      'ai': const _BentoItemSpec(
-        id: 'ai',
-        title: 'ORBIT AI',
-        icon: Icons.auto_awesome,
-        height: 390,
-        child: AiCompanionWidget(),
-      ),
-    };
-
-    final visibleIds = _order.where((id) => !_hidden.contains(id)).toList();
-    final hiddenIds = _order.where((id) => _hidden.contains(id)).toList();
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final totalWidth = constraints.maxWidth - (OrbitTokens.spaceLg * 2);
-        const gap = 16.0;
-        final cols = totalWidth >= 1000 ? 3 : (totalWidth >= 660 ? 2 : 1);
-        final cardWidth = (totalWidth - (gap * (cols - 1))) / cols;
-
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(OrbitTokens.spaceLg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (widget.isEditing) ...[
-                Container(
-                  margin: const EdgeInsets.only(bottom: 14),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: OrbitTokens.accentSubtle,
-                    borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
-                    border: Border.all(
-                      color: OrbitTokens.accentPrimary.withValues(alpha: 0.45),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.grid_on, size: 15, color: OrbitTokens.accentBright),
-                      const SizedBox(width: 8),
-                      const Expanded(
-                        child: Text(
-                          'Editing this dashboard in place — reorder or hide cards below.',
-                          style: TextStyle(fontSize: 12, color: OrbitTokens.textPrimary),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: _resetLayout,
-                        child: const Text('Reset All'),
-                      ),
-                      const SizedBox(width: 6),
-                      FilledButton(
-                        onPressed: widget.onDoneEditing,
-                        child: const Text('Done'),
-                      ),
-                    ],
-                  ),
-                ),
-                if (hiddenIds.isNotEmpty) ...[
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      for (final id in hiddenIds)
-                        ActionChip(
-                          avatar: const Icon(Icons.visibility, size: 14),
-                          label: Text('Show ${specs[id]!.title}'),
-                          onPressed: () => setState(() => _hidden.remove(id)),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                ],
-              ],
-              Wrap(
-                spacing: gap,
-                runSpacing: gap,
-                children: [
-                  for (final id in visibleIds)
-                    SizedBox(
-                      key: ValueKey('bento-card-$id'),
-                      width: id == 'ai' && cols >= 2
-                          ? (cardWidth * 2) + gap
-                          : cardWidth,
-                      child: _BentoCard(
-                        title: specs[id]!.title,
-                        icon: specs[id]!.icon,
-                        height: specs[id]!.height,
-                        isEditing: widget.isEditing,
-                        onMoveLeft: () => _moveCard(id, -1),
-                        onMoveRight: () => _moveCard(id, 1),
-                        onHide: () => setState(() => _hidden.add(id)),
-                        onBattery: widget.onBattery,
-                        lowBattery: widget.lowBattery,
-                        highContrast: widget.highContrast,
-                        child: specs[id]!.child,
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }
 
-class _BentoCard extends StatelessWidget {
-  final String title;
-  final IconData icon;
-  final double height;
-  final Widget child;
-  final bool onBattery;
-  final bool lowBattery;
-  final bool highContrast;
-  final bool isEditing;
-  final VoidCallback? onMoveLeft;
-  final VoidCallback? onMoveRight;
-  final VoidCallback? onHide;
+// ---------------------------------------------------------------------------
+// Compact Nook Home Tab (560px)
+// ---------------------------------------------------------------------------
+class _CompactHomeNook extends StatelessWidget {
+  final bool isPlaying;
+  final LedgeStatsSnapshot statsSnapshot;
+  final VoidCallback onOpenStats;
+  final VoidCallback onOpenNotes;
 
-  const _BentoCard({
-    required this.title,
-    required this.icon,
-    required this.height,
-    required this.child,
-    required this.onBattery,
-    required this.lowBattery,
-    required this.highContrast,
-    this.isEditing = false,
-    this.onMoveLeft,
-    this.onMoveRight,
-    this.onHide,
+  const _CompactHomeNook({
+    required this.isPlaying,
+    required this.statsSnapshot,
+    required this.onOpenStats,
+    required this.onOpenNotes,
   });
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: height,
-      child: RepaintBoundary(
-        child: OrbitGlassSurface(
-          borderRadius: OrbitTokens.radiusMd,
-          useBlur: false,
-          fillColor: const Color(0xEB12161E),
-          borderColor: isEditing ? OrbitTokens.accentPrimary : const Color(0x1FFFFFFF),
-          borderWidth: isEditing ? 1.5 : 1.0,
-          onBattery: onBattery,
-          lowBattery: lowBattery,
-          highContrast: highContrast,
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+      height: 160,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 52,
+              child: _MusicSection(isPlaying: isPlaying),
+            ),
+            const _VerticalHairline(),
+            Expanded(
+              flex: 48,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: OrbitTokens.accentSubtle,
-                      borderRadius: BorderRadius.circular(OrbitTokens.radiusXs),
-                      border: Border.all(
-                        color: OrbitTokens.accentPrimary.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: Icon(icon, size: 13, color: OrbitTokens.accentBright),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.75,
-                        color: OrbitTokens.textPrimary,
-                      ),
-                      overflow: TextOverflow.ellipsis,
+                  const Expanded(
+                    child: _LedgeSectionColumn(
+                      title: 'FOCUS TIMER',
+                      accent: _kLedgeOrange,
+                      child: FocusWidget(),
                     ),
                   ),
-                  if (isEditing) ...[
-                    IconButton(
-                      tooltip: 'Move earlier',
-                      icon: const Icon(Icons.arrow_back, size: 14),
-                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                      padding: EdgeInsets.zero,
-                      onPressed: onMoveLeft,
-                    ),
-                    IconButton(
-                      tooltip: 'Move later',
-                      icon: const Icon(Icons.arrow_forward, size: 14),
-                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                      padding: EdgeInsets.zero,
-                      onPressed: onMoveRight,
-                    ),
-                    IconButton(
-                      tooltip: 'Hide card',
-                      icon: const Icon(Icons.visibility_off_outlined, size: 14),
-                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                      padding: EdgeInsets.zero,
-                      onPressed: onHide,
-                    ),
-                  ],
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _QuickNookChip(
+                          icon: Icons.speed_outlined,
+                          label: statsSnapshot.cpuPercent != null
+                              ? 'CPU ${statsSnapshot.cpuPercent!.round()}%'
+                              : 'Stats',
+                          onTap: onOpenStats,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _QuickNookChip(
+                          icon: Icons.note_alt_outlined,
+                          label: 'Quick Note',
+                          onTap: onOpenNotes,
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
-              const SizedBox(height: 10),
-              Expanded(child: child),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-OrbitStatusTone _ideTone(List<DetectedIdeStatus>? ides, String source) {
-  if (ides == null || ides.isEmpty) return OrbitStatusTone.unknown;
-  for (final ide in ides) {
-    if (ide.source.toLowerCase() == source) {
-      if (ide.isRunning &&
-          ide.state == AgenticTaskState.idle &&
-          ide.label == 'Running') {
-        return OrbitStatusTone.idle;
-      }
-      return switch (ide.state) {
-        AgenticTaskState.working => OrbitStatusTone.working,
-        AgenticTaskState.done => OrbitStatusTone.done,
-        AgenticTaskState.idle => OrbitStatusTone.idle,
-        AgenticTaskState.error => OrbitStatusTone.error,
-        AgenticTaskState.unknown => OrbitStatusTone.unknown,
-      };
-    }
+class _QuickNookChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _QuickNookChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: _kLedgeWhite08,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 13, color: _kLedgeWhite55),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
-  return OrbitStatusTone.unknown;
 }

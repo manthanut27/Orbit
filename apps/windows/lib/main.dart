@@ -1,9 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'app/orbit_providers.dart';
-import 'core/config/app_config.dart';
 import 'core/persistence/encrypted_db.dart';
 import 'core/security/secure_storage_service.dart';
 import 'core/theme/orbit_tokens.dart';
@@ -21,13 +19,6 @@ Future<void> main() async {
   final dbKey = await secureStorage.getOrCreateDatabaseKey();
   final localDb = await OrbitLocalDb.openEncrypted(hexKey: dbKey);
 
-  if (AppConfig.supabaseAnonKey.isNotEmpty) {
-    await Supabase.initialize(
-      url: AppConfig.supabaseUrl,
-      publishableKey: AppConfig.supabaseAnonKey,
-    );
-  }
-
   final nativeBridge = Win32NativeBridge();
   await nativeBridge.initializeOverlay();
 
@@ -44,16 +35,11 @@ Future<void> main() async {
             'Open Dashboard',
             MenuItemType.normal,
           );
-          final syncItem = MenuItem.createWithLabelAndType(
-            'Sync Now',
-            MenuItemType.normal,
-          );
           final exitItem = MenuItem.createWithLabelAndType(
             'Exit Orbit',
             MenuItemType.normal,
           );
           if (openItem != null) menu.addItem(openItem);
-          if (syncItem != null) menu.addItem(syncItem);
           menu.addSeparator();
           if (exitItem != null) menu.addItem(exitItem);
           trayIcon.setContextMenu(menu);
