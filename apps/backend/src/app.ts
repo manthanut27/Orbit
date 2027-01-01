@@ -132,7 +132,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerLayoutRoutes(app);
   registerWidgetRoutes(app);
   registerVoiceMacroRoutes(app);
-  registerWallpaperRoutes(app);
+  registerWallpaperRoutes(app, { env });
   registerAgenticRoutes(app);
   registerWindowSnapPresetRoutes(app);
   registerQuickLaunchProfileRoutes(app);

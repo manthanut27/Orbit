@@ -3,6 +3,12 @@ import 'dart:ffi';
 import 'dart:math';
 import 'package:ffi/ffi.dart';
 import 'package:win32/win32.dart';
+import '../errors/orbit_error.dart';
+
+typedef CredWriteFn = Win32Result<bool> Function(
+  Pointer<CREDENTIAL> credential,
+  int flags,
+);
 
 abstract class SecureStorageService {
   Future<String?> getGeminiApiKey();
@@ -26,6 +32,11 @@ class WindowsSecureStorageService implements SecureStorageService {
   static const _spotifyRefreshTarget = 'OrbitCompanion/spotify_refresh_token';
   static const _spotifyClientIdTarget = 'OrbitCompanion/spotify_client_id';
   static const _dbKeyTarget = 'OrbitCompanion/sqlite_cipher_key';
+
+  final CredWriteFn _credWrite;
+
+  WindowsSecureStorageService({CredWriteFn? credWrite})
+      : _credWrite = credWrite ?? CredWrite;
 
   String? _readCredential(String targetName) {
     final targetPtr = targetName.toNativeUtf16();
@@ -62,7 +73,15 @@ class WindowsSecureStorageService implements SecureStorageService {
       cred.ref.CredentialBlobSize = encoded.length;
       cred.ref.CredentialBlob = blobPtr;
       cred.ref.Persist = CRED_PERSIST_LOCAL_MACHINE;
-      CredWrite(cred, 0);
+      final res = _credWrite(cred, 0);
+      if (!res.value) {
+        throw OrbitError(
+          code: 'SECURE_STORAGE_WRITE_FAILED',
+          message:
+              'Failed to save credential "$targetName" to Windows Credential Manager '
+              '(Win32 error ${res.error}). Please retry or check Credential Manager permissions.',
+        );
+      }
     } finally {
       calloc.free(targetPtr);
       calloc.free(userPtr);

@@ -22,10 +22,14 @@ export function buildWallpaperStoragePath(userId: string, fileName: string): str
   return `${userId}/${fileName}`;
 }
 
-export function registerWallpaperRoutes(app: FastifyInstance, env?: Pick<Env, 'WALLPAPER_STORAGE_BUCKET'>) {
+export interface WallpaperRouteOptions {
+  env?: Pick<Env, 'WALLPAPER_STORAGE_BUCKET'>;
+}
+
+export function registerWallpaperRoutes(app: FastifyInstance, options?: WallpaperRouteOptions) {
   const r = app.withTypeProvider<ZodTypeProvider>();
   const wallpaperBucket =
-    env?.WALLPAPER_STORAGE_BUCKET ||
+    options?.env?.WALLPAPER_STORAGE_BUCKET ||
     process.env.WALLPAPER_STORAGE_BUCKET?.trim() ||
     WALLPAPER_BUCKET;
 

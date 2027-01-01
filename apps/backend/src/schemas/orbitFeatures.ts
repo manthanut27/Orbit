@@ -44,6 +44,7 @@ export const voiceMacroActionCategorySchema = z.enum([
 ]);
 export const targetIdeSchema = z.enum([
   'antigravity',
+  'claude_code',
   'claude_desktop',
   'chatgpt_desktop',
   'other',
@@ -174,7 +175,25 @@ export const updateWallpaperSchema = z
     low_battery_threshold: z.number().int().min(5).max(80).optional(),
     fallback_wallpaper_id: uuidSchema.nullable().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((w, ctx) => {
+    if (w.storage_path) {
+      if (w.source_kind !== undefined && w.source_kind !== 'cloud_synced') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'storage_path requires source_kind="cloud_synced" and storage_consent_at',
+          path: ['source_kind'],
+        });
+      }
+      if (w.storage_consent_at === null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'storage_path requires source_kind="cloud_synced" and storage_consent_at',
+          path: ['storage_consent_at'],
+        });
+      }
+    }
+  });
 
 export const wallpaperUploadUrlRequestSchema = z
   .object({
@@ -188,6 +207,9 @@ export const wallpaperUploadUrlRequestSchema = z
 // 3. Agentic Workflows
 export const triggerIdeScopeSchema = z.enum([
   'antigravity',
+  'claude_code',
+  'claude_desktop',
+  'chatgpt_desktop',
   'any_supported',
 ]);
 

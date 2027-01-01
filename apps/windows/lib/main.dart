@@ -11,6 +11,7 @@ import 'platform/windows/win32_native_bridge.dart';
 // Retained for the process lifetime so NativeFinalizer does not release handles.
 TrayIcon? appTrayIcon;
 Menu? appTrayMenu;
+Object? appTrayImage;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +28,11 @@ Future<void> main() async {
       final trayIcon = TrayIcon.createWithIdentifier('orbit_tray');
       if (trayIcon != null) {
         appTrayIcon = trayIcon;
+        final iconImage = ImageAsset.fromAsset('assets/app_icon.ico');
+        if (iconImage != null) {
+          appTrayImage = iconImage;
+          trayIcon.icon = iconImage;
+        }
         trayIcon.setTooltip('Orbit Productivity Companion');
         final menu = Menu.create();
         if (menu != null) {
@@ -35,15 +41,21 @@ Future<void> main() async {
             'Open Dashboard',
             MenuItemType.normal,
           );
+          final settingsItem = MenuItem.createWithLabelAndType(
+            'Open Settings',
+            MenuItemType.normal,
+          );
           final exitItem = MenuItem.createWithLabelAndType(
             'Exit Orbit',
             MenuItemType.normal,
           );
           if (openItem != null) menu.addItem(openItem);
+          if (settingsItem != null) menu.addItem(settingsItem);
           menu.addSeparator();
           if (exitItem != null) menu.addItem(exitItem);
           trayIcon.setContextMenu(menu);
         }
+        trayIcon.setVisible(true);
       }
     }
   } catch (_) {

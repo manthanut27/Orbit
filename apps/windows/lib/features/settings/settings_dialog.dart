@@ -77,6 +77,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 value: _startupEnabled,
                 onChanged: (v) async {
                   await ref.read(nativeBridgeProvider).setStartupEnabled(v);
+                  if (!mounted) return;
                   setState(() => _startupEnabled = v);
                 },
               ),
@@ -248,8 +249,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                       final key = _geminiKeyCtrl.text.trim();
                       if (key.isEmpty) return;
                       final ok = await ref.read(geminiServiceProvider).validateApiKey(key);
+                      if (!mounted) return;
                       if (ok) {
                         await ref.read(secureStorageProvider).setGeminiApiKey(key);
+                        if (!mounted) return;
                         _geminiKeyCtrl.clear();
                         setState(() {
                           _hasGeminiKey = true;
@@ -266,6 +269,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     TextButton(
                       onPressed: () async {
                         await ref.read(secureStorageProvider).deleteGeminiApiKey();
+                        if (!mounted) return;
                         setState(() {
                           _hasGeminiKey = false;
                           _statusMessage = 'Gemini key removed.';

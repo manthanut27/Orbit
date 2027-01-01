@@ -5,7 +5,11 @@ import '../../app/orbit_providers.dart';
 import '../../core/theme/orbit_tokens.dart';
 import '../ai/action_approval_dialog.dart';
 import '../ai/desktop_tools.dart';
+import '../ai/gemini_service.dart';
 import '../ambient_audio/ambient_mixer_widget.dart';
+import '../voice/gemini_audio_service.dart';
+import '../voice/voice_control_sheet.dart';
+import '../voice/voice_controller.dart';
 
 class SystemMediaWidget extends ConsumerWidget {
   const SystemMediaWidget({super.key});
@@ -319,13 +323,69 @@ class _AiCompanionWidgetState extends ConsumerState<AiCompanionWidget> {
   final _promptCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   final List<_AiMessage> _messages = [];
+  late final VoiceController _voiceCtrl;
   bool _loading = false;
 
   @override
+  void initState() {
+    super.initState();
+    _voiceCtrl = VoiceController(
+      captureClient: const MethodChannelAudioCaptureClient(),
+      audioService: GeminiAudioService(),
+    )..addListener(_onVoiceStateChanged);
+  }
+
+  void _onVoiceStateChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  @override
   void dispose() {
+    _voiceCtrl.removeListener(_onVoiceStateChanged);
+    if (_voiceCtrl.isListening) {
+      _voiceCtrl.cancel();
+    }
+    _voiceCtrl.dispose();
     _promptCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _toggleVoice() async {
+    if (_loading || _voiceCtrl.state == VoiceControlUiState.transcribing) return;
+
+    if (_voiceCtrl.isListening) {
+      final apiKey = await ref.read(secureStorageProvider).getGeminiApiKey();
+      if (apiKey == null || apiKey.trim().isEmpty) {
+        await _voiceCtrl.cancel();
+        if (mounted) {
+          _appendMessage(const _AiMessage(
+            'Voice',
+            'Add your Gemini API key in Settings to use voice commands.',
+            _AiMessageKind.error,
+          ));
+        }
+        return;
+      }
+      await _voiceCtrl.stopAndTranscribe(apiKey: apiKey.trim());
+      if (!mounted) return;
+      if (_voiceCtrl.state == VoiceControlUiState.review &&
+          _voiceCtrl.transcript.isNotEmpty) {
+        final spoken = _voiceCtrl.transcript;
+        _voiceCtrl.reset();
+        _promptCtrl.text = spoken;
+        await _send();
+      } else if (_voiceCtrl.errorMessage != null) {
+        _appendMessage(_AiMessage('Voice', _voiceCtrl.errorMessage!, _AiMessageKind.error));
+      }
+      return;
+    }
+
+    final ok = await _voiceCtrl.startListening();
+    if (!ok && mounted && _voiceCtrl.errorMessage != null) {
+      _appendMessage(_AiMessage('Voice', _voiceCtrl.errorMessage!, _AiMessageKind.error));
+    }
   }
 
   void _appendMessage(_AiMessage msg) {
@@ -393,7 +453,11 @@ class _AiCompanionWidgetState extends ConsumerState<AiCompanionWidget> {
         }
       }
     } catch (e) {
-      if (mounted) _appendMessage(_AiMessage('Error', '$e', _AiMessageKind.error));
+      if (mounted) {
+        _appendMessage(
+          _AiMessage('Error', redactApiKey('$e'), _AiMessageKind.error),
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -458,7 +522,7 @@ class _AiCompanionWidgetState extends ConsumerState<AiCompanionWidget> {
                       ),
                       child: RichText(
                         text: TextSpan(
-                          style: const TextStyle(fontSize: 12, color: OrbitTokens.textPrimary, height: 1.35),
+                          style: const TextStyle(fontSize: 13.5, color: OrbitTokens.textPrimary, height: 1.4),
                           children: [
                             TextSpan(
                               text: '${m.sender}: ',
@@ -481,14 +545,18 @@ class _AiCompanionWidgetState extends ConsumerState<AiCompanionWidget> {
             Expanded(
               child: TextField(
                 controller: _promptCtrl,
-                style: const TextStyle(fontSize: 12),
+                style: const TextStyle(fontSize: 14.5, color: OrbitTokens.textPrimary),
                 decoration: InputDecoration(
-                  hintText: 'Ask Gemini...',
-                  hintStyle: const TextStyle(fontSize: 12, color: OrbitTokens.textMuted),
+                  hintText: _voiceCtrl.isListening
+                      ? 'Listening… tap stop to send'
+                      : (_voiceCtrl.state == VoiceControlUiState.transcribing
+                          ? 'Transcribing voice…'
+                          : 'Ask Orbit AI…'),
+                  hintStyle: const TextStyle(fontSize: 14, color: OrbitTokens.textMuted),
                   isDense: true,
                   filled: true,
                   fillColor: OrbitTokens.bgScrim,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
                     borderSide: const BorderSide(color: OrbitTokens.borderHairline),
@@ -504,6 +572,32 @@ class _AiCompanionWidgetState extends ConsumerState<AiCompanionWidget> {
                 ),
                 onSubmitted: (_) => _send(),
               ),
+            ),
+            const SizedBox(width: 6),
+            IconButton.filledTonal(
+              tooltip: _voiceCtrl.isListening
+                  ? 'Stop & send voice command'
+                  : 'Speak command to Orbit AI',
+              style: IconButton.styleFrom(
+                backgroundColor: _voiceCtrl.isListening
+                    ? OrbitTokens.statusError
+                    : OrbitTokens.ledgeButtonFill,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
+                ),
+              ),
+              icon: _voiceCtrl.state == VoiceControlUiState.transcribing
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : Icon(
+                      _voiceCtrl.isListening ? Icons.stop_rounded : Icons.mic_none_rounded,
+                      size: 18,
+                    ),
+              onPressed: _loading ? null : _toggleVoice,
             ),
             const SizedBox(width: 6),
             IconButton.filled(

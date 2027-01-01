@@ -208,136 +208,201 @@ class _TasksWidgetState extends ConsumerState<TasksWidget> {
   }
 }
 
-class FocusWidget extends ConsumerStatefulWidget {
-  const FocusWidget({super.key});
+class FocusTimerState {
+  final String mode; // pomodoro | stopwatch | countdown
+  final int pomodoroMinutes;
+  final int seconds;
+  final bool running;
+  final DateTime? startedAt;
 
-  @override
-  ConsumerState<FocusWidget> createState() => _FocusWidgetState();
+  const FocusTimerState({
+    this.mode = 'pomodoro',
+    this.pomodoroMinutes = 25,
+    this.seconds = 25 * 60,
+    this.running = false,
+    this.startedAt,
+  });
+
+  bool get isActive => running || startedAt != null;
+
+  String get shortLabel => switch (mode) {
+        'stopwatch' => 'Watch',
+        'countdown' => 'Timer',
+        _ => 'Focus',
+      };
+
+  String get modeBadge => switch (mode) {
+        'stopwatch' => 'Stopwatch',
+        'countdown' => 'Timer · ${pomodoroMinutes}m',
+        _ => 'Deep Work · ${pomodoroMinutes}m',
+      };
+
+  String get formattedTime {
+    final m = (seconds ~/ 60).toString().padLeft(2, '0');
+    final s = (seconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  double get progressValue {
+    if (mode == 'stopwatch') return (seconds % 60) / 60.0;
+    final total = pomodoroMinutes * 60;
+    if (total <= 0) return 0;
+    return (seconds / total).clamp(0.0, 1.0);
+  }
+
+  FocusTimerState copyWith({
+    String? mode,
+    int? pomodoroMinutes,
+    int? seconds,
+    bool? running,
+    DateTime? startedAt,
+    bool clearStartedAt = false,
+  }) =>
+      FocusTimerState(
+        mode: mode ?? this.mode,
+        pomodoroMinutes: pomodoroMinutes ?? this.pomodoroMinutes,
+        seconds: seconds ?? this.seconds,
+        running: running ?? this.running,
+        startedAt: clearStartedAt ? null : (startedAt ?? this.startedAt),
+      );
 }
 
-class _FocusWidgetState extends ConsumerState<FocusWidget> {
+final focusTimerProvider =
+    NotifierProvider<FocusTimerNotifier, FocusTimerState>(
+  FocusTimerNotifier.new,
+);
+
+/// App-lifetime Focus / Watch / Timer controller so sessions keep ticking
+/// even when the Dashboard closes or collapses into the top-edge island.
+class FocusTimerNotifier extends Notifier<FocusTimerState> {
   static const _uuid = Uuid();
-  String _mode = 'pomodoro'; // pomodoro | stopwatch | countdown
-  int _pomodoroMinutes = 25;
-  int _seconds = 25 * 60;
-  bool _running = false;
-  DateTime? _startedAt;
   Timer? _timer;
 
   @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
+  FocusTimerState build() {
+    ref.onDispose(() => _timer?.cancel());
+    return const FocusTimerState();
   }
 
-  void _startStop() {
-    if (_running) {
+  void selectMode(String mode) {
+    _timer?.cancel();
+    state = state.copyWith(
+      mode: mode,
+      running: false,
+      clearStartedAt: true,
+      seconds: mode == 'stopwatch' ? 0 : state.pomodoroMinutes * 60,
+    );
+  }
+
+  void adjustMinutes(int delta) {
+    if (state.running || state.mode == 'stopwatch') return;
+    final next = (state.pomodoroMinutes + delta).clamp(5, 90);
+    state = state.copyWith(
+      pomodoroMinutes: next,
+      seconds: next * 60,
+    );
+  }
+
+  void toggleStartStop() {
+    if (state.running) {
       _timer?.cancel();
-      setState(() => _running = false);
+      state = state.copyWith(running: false);
       return;
     }
-    _startedAt ??= DateTime.now().toUtc();
-    setState(() => _running = true);
+    state = state.copyWith(
+      running: true,
+      startedAt: state.startedAt ?? DateTime.now().toUtc(),
+    );
+    _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      setState(() {
-        if (_mode == 'stopwatch') {
-          _seconds++;
-        } else {
-          if (_seconds > 0) {
-            _seconds--;
-          } else {
-            _completeSession();
-          }
-        }
-      });
+      if (!state.running) return;
+      if (state.mode == 'stopwatch') {
+        state = state.copyWith(seconds: state.seconds + 1);
+      } else if (state.seconds > 0) {
+        state = state.copyWith(seconds: state.seconds - 1);
+      } else {
+        completeSession();
+      }
     });
   }
 
-  void _completeSession() {
+  void completeSession() {
     _timer?.cancel();
     final id = _uuid.v4();
-    final planned = _mode == 'stopwatch' ? null : _pomodoroMinutes * 60;
-    final actual = _mode == 'stopwatch' ? _seconds : ((planned ?? 0) - _seconds).clamp(0, 86400);
+    final planned = state.mode == 'stopwatch' ? null : state.pomodoroMinutes * 60;
+    final actual = state.mode == 'stopwatch'
+        ? state.seconds
+        : ((planned ?? 0) - state.seconds).clamp(0, 86400);
     ref.read(localDbProvider).writeEntityAndEnqueue(
       entityType: 'focus_session',
       entityId: id,
       operation: 'upsert',
       entityData: {
         'id': id,
-        'session_type': _mode == 'pomodoro' ? 'pomodoro' : _mode,
+        'session_type': state.mode == 'pomodoro' ? 'pomodoro' : state.mode,
         'planned_seconds': planned,
         'actual_seconds': actual,
-        'started_at': (_startedAt ?? DateTime.now().toUtc()).toIso8601String(),
+        'started_at': (state.startedAt ?? DateTime.now().toUtc()).toIso8601String(),
         'ended_at': DateTime.now().toUtc().toIso8601String(),
         'status': 'completed',
       },
     );
     ref.read(syncProvider.notifier).refreshPending();
-    setState(() {
-      _running = false;
-      _startedAt = null;
-      _seconds = _mode == 'stopwatch' ? 0 : _pomodoroMinutes * 60;
-    });
+    state = state.copyWith(
+      running: false,
+      clearStartedAt: true,
+      seconds: state.mode == 'stopwatch' ? 0 : state.pomodoroMinutes * 60,
+    );
   }
 
-  void _reset() {
+  void reset() {
     _timer?.cancel();
-    setState(() {
-      _running = false;
-      _startedAt = null;
-      _seconds = _mode == 'stopwatch' ? 0 : _pomodoroMinutes * 60;
-    });
+    state = state.copyWith(
+      running: false,
+      clearStartedAt: true,
+      seconds: state.mode == 'stopwatch' ? 0 : state.pomodoroMinutes * 60,
+    );
   }
+}
 
-  String _format(int total) {
-    final m = (total ~/ 60).toString().padLeft(2, '0');
-    final s = (total % 60).toString().padLeft(2, '0');
-    return '$m:$s';
-  }
-
-  double _progressValue() {
-    if (_mode == 'stopwatch') return (_seconds % 60) / 60.0;
-    final total = _pomodoroMinutes * 60;
-    if (total <= 0) return 0;
-    return (_seconds / total).clamp(0.0, 1.0);
-  }
+class FocusWidget extends ConsumerWidget {
+  const FocusWidget({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final modeBadge = switch (_mode) {
-      'stopwatch' => 'Stopwatch',
-      'countdown' => 'Timer · ${_pomodoroMinutes}m',
-      _ => 'Deep Work · ${_pomodoroMinutes}m',
-    };
+  Widget build(BuildContext context, WidgetRef ref) {
+    final timer = ref.watch(focusTimerProvider);
+    final notifier = ref.read(focusTimerProvider.notifier);
 
     return Column(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SegmentedButton<String>(
+          showSelectedIcon: false,
           style: SegmentedButton.styleFrom(
             visualDensity: VisualDensity.compact,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
             selectedBackgroundColor: OrbitTokens.accentSubtle,
             selectedForegroundColor: OrbitTokens.accentPrimary,
             side: const BorderSide(color: OrbitTokens.borderHairline),
           ),
           segments: const [
-            ButtonSegment(value: 'pomodoro', label: Text('Focus', style: TextStyle(fontSize: 11))),
-            ButtonSegment(value: 'stopwatch', label: Text('Watch', style: TextStyle(fontSize: 11))),
-            ButtonSegment(value: 'countdown', label: Text('Timer', style: TextStyle(fontSize: 11))),
+            ButtonSegment(
+              value: 'pomodoro',
+              label: Text('Focus', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+            ),
+            ButtonSegment(
+              value: 'stopwatch',
+              label: Text('Watch', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+            ),
+            ButtonSegment(
+              value: 'countdown',
+              label: Text('Timer', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+            ),
           ],
-          selected: {_mode},
-          onSelectionChanged: (sel) {
-            _timer?.cancel();
-            setState(() {
-              _mode = sel.first;
-              _running = false;
-              _startedAt = null;
-              _seconds = _mode == 'stopwatch' ? 0 : _pomodoroMinutes * 60;
-            });
-          },
+          selected: {timer.mode},
+          onSelectionChanged: (sel) => notifier.selectMode(sel.first),
         ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -345,7 +410,7 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
             color: OrbitTokens.bgScrim,
             borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
             border: Border.all(
-              color: _running
+              color: timer.running
                   ? OrbitTokens.accentPrimary.withValues(alpha: 0.45)
                   : OrbitTokens.borderHairline,
             ),
@@ -357,7 +422,7 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      modeBadge,
+                      timer.modeBadge,
                       style: const TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -366,7 +431,7 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      _format(_seconds),
+                      timer.formattedTime,
                       style: OrbitTokens.tabularStyle(
                         fontSize: 32,
                         fontWeight: FontWeight.w600,
@@ -385,19 +450,19 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
                   children: [
                     SizedBox.expand(
                       child: CircularProgressIndicator(
-                        value: _progressValue(),
+                        value: timer.progressValue,
                         strokeWidth: 4,
                         strokeCap: StrokeCap.round,
                         backgroundColor: OrbitTokens.borderHairline,
                         valueColor: AlwaysStoppedAnimation<Color>(
-                          _running ? OrbitTokens.accentBright : OrbitTokens.accentPrimary,
+                          timer.running ? OrbitTokens.accentBright : OrbitTokens.accentPrimary,
                         ),
                       ),
                     ),
                     Icon(
-                      _mode == 'stopwatch'
+                      timer.mode == 'stopwatch'
                           ? Icons.timer_outlined
-                          : (_running ? Icons.bolt : Icons.hourglass_bottom_rounded),
+                          : (timer.running ? Icons.bolt : Icons.hourglass_bottom_rounded),
                       size: 16,
                       color: OrbitTokens.accentPrimary,
                     ),
@@ -407,7 +472,7 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
             ],
           ),
         ),
-        if (_mode != 'stopwatch')
+        if (timer.mode != 'stopwatch')
           Row(
             children: [
               OutlinedButton(
@@ -418,12 +483,9 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                   side: const BorderSide(color: OrbitTokens.borderHairline),
                 ),
-                onPressed: _running || _pomodoroMinutes <= 5
+                onPressed: timer.running || timer.pomodoroMinutes <= 5
                     ? null
-                    : () => setState(() {
-                          _pomodoroMinutes -= 5;
-                          _seconds = _pomodoroMinutes * 60;
-                        }),
+                    : () => notifier.adjustMinutes(-5),
                 child: const Text('-5m', style: TextStyle(fontSize: 11)),
               ),
               const SizedBox(width: 6),
@@ -435,21 +497,18 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                   side: const BorderSide(color: OrbitTokens.borderHairline),
                 ),
-                onPressed: _running || _pomodoroMinutes >= 90
+                onPressed: timer.running || timer.pomodoroMinutes >= 90
                     ? null
-                    : () => setState(() {
-                          _pomodoroMinutes += 5;
-                          _seconds = _pomodoroMinutes * 60;
-                        }),
+                    : () => notifier.adjustMinutes(5),
                 child: const Text('+5m', style: TextStyle(fontSize: 11)),
               ),
               const Spacer(),
               Text(
-                _running ? 'In progress' : 'Ready',
+                timer.running ? 'In progress' : (timer.startedAt != null ? 'Paused' : 'Ready'),
                 style: TextStyle(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w500,
-                  color: _running ? OrbitTokens.statusWorking : OrbitTokens.textMuted,
+                  color: timer.running ? OrbitTokens.statusWorking : OrbitTokens.textMuted,
                 ),
               ),
             ],
@@ -457,11 +516,13 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
         Row(
           children: [
             Expanded(
+              flex: 2,
               child: FilledButton.icon(
-                onPressed: _startStop,
+                onPressed: notifier.toggleStartStop,
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                   minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   backgroundColor: OrbitTokens.accentPrimary,
                   foregroundColor: Colors.black,
@@ -469,16 +530,21 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
                     borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
                   ),
                 ),
-                icon: Icon(_running ? Icons.pause : Icons.play_arrow, size: 16),
-                label: Text(_running ? 'Pause' : 'Start'),
+                icon: Icon(timer.running ? Icons.pause : Icons.play_arrow, size: 15),
+                label: Text(
+                  timer.running ? 'Pause' : 'Start',
+                  maxLines: 1,
+                  softWrap: false,
+                ),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             OutlinedButton(
-              onPressed: _reset,
+              onPressed: notifier.reset,
               style: OutlinedButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 foregroundColor: OrbitTokens.textPrimary,
                 side: const BorderSide(color: OrbitTokens.borderStrong),
@@ -486,15 +552,17 @@ class _FocusWidgetState extends ConsumerState<FocusWidget> {
                   borderRadius: BorderRadius.circular(OrbitTokens.radiusSm),
                 ),
               ),
-              child: const Text('Reset'),
+              child: const Text('Reset', maxLines: 1, softWrap: false),
             ),
-            if (_startedAt != null) ...[
-              const SizedBox(width: 4),
+            if (timer.startedAt != null) ...[
+              const SizedBox(width: 2),
               IconButton(
                 tooltip: 'Complete & Save Session',
                 visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.check_circle_outline, color: OrbitTokens.statusDone),
-                onPressed: _completeSession,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                padding: EdgeInsets.zero,
+                icon: const Icon(Icons.check_circle_outline, size: 18, color: OrbitTokens.statusDone),
+                onPressed: notifier.completeSession,
               ),
             ],
           ],

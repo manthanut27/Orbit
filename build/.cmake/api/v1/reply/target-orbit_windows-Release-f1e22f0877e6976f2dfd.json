@@ -2,10 +2,10 @@
 	"artifacts" : 
 	[
 		{
-			"path" : "runner/Debug/orbit_windows.exe"
+			"path" : "runner/Release/orbit_windows.exe"
 		},
 		{
-			"path" : "runner/Debug/orbit_windows.pdb"
+			"path" : "runner/Release/orbit_windows.pdb"
 		}
 	],
 	"backtrace" : 1,
@@ -164,12 +164,6 @@
 			{
 				"command" : 7,
 				"file" : 1,
-				"line" : 45,
-				"parent" : 13
-			},
-			{
-				"command" : 7,
-				"file" : 1,
 				"line" : 44,
 				"parent" : 13
 			},
@@ -223,7 +217,7 @@
 			"compileCommandFragments" : 
 			[
 				{
-					"fragment" : "/DWIN32 /D_WINDOWS /W3 /GR /EHsc /MDd /Zi /Ob0 /Od /RTC1 -std:c++20"
+					"fragment" : "/DWIN32 /D_WINDOWS /W3 /GR /EHsc /MD /O2 /Ob2 /DNDEBUG -std:c++20"
 				},
 				{
 					"backtrace" : 14,
@@ -274,10 +268,6 @@
 				},
 				{
 					"backtrace" : 23,
-					"define" : "_DEBUG"
-				},
-				{
-					"backtrace" : 24,
 					"define" : "_HAS_EXCEPTIONS=0"
 				},
 				{
@@ -288,7 +278,7 @@
 			"includes" : 
 			[
 				{
-					"backtrace" : 25,
+					"backtrace" : 24,
 					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows"
 				},
 				{
@@ -313,8 +303,8 @@
 			{
 				"backtraces" : 
 				[
-					26,
-					27
+					25,
+					26
 				],
 				"standard" : "20"
 			},
@@ -334,7 +324,7 @@
 			"compileCommandFragments" : 
 			[
 				{
-					"fragment" : "-DWIN32 -D_DEBUG"
+					"fragment" : "-DWIN32"
 				}
 			],
 			"defines" : 
@@ -369,10 +359,6 @@
 				},
 				{
 					"backtrace" : 23,
-					"define" : "_DEBUG"
-				},
-				{
-					"backtrace" : 24,
 					"define" : "_HAS_EXCEPTIONS=0"
 				},
 				{
@@ -383,7 +369,7 @@
 			"includes" : 
 			[
 				{
-					"backtrace" : 25,
+					"backtrace" : 24,
 					"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/apps/windows/windows"
 				},
 				{
@@ -413,16 +399,16 @@
 	"dependencies" : 
 	[
 		{
+			"backtrace" : 8,
+			"id" : "app_links_plugin::@a8b0f994486ec5bd9e7e"
+		},
+		{
 			"backtrace" : 4,
 			"id" : "flutter_wrapper_app::@2bb09fbb03a373b2cb34"
 		},
 		{
 			"backtrace" : 12,
 			"id" : "flutter_assemble::@2bb09fbb03a373b2cb34"
-		},
-		{
-			"backtrace" : 8,
-			"id" : "app_links_plugin::@a8b0f994486ec5bd9e7e"
 		},
 		{
 			"backtrace" : 9,
@@ -439,7 +425,7 @@
 		[
 			{
 				"backtrace" : 3,
-				"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Debug"
+				"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Release"
 			}
 		],
 		"prefix" : 
@@ -452,11 +438,11 @@
 		"commandFragments" : 
 		[
 			{
-				"fragment" : "/DWIN32 /D_WINDOWS /W3 /GR /EHsc /MDd /Zi /Ob0 /Od /RTC1",
+				"fragment" : "/DWIN32 /D_WINDOWS /W3 /GR /EHsc /MD /O2 /Ob2 /DNDEBUG",
 				"role" : "flags"
 			},
 			{
-				"fragment" : "/machine:x64 /debug /INCREMENTAL",
+				"fragment" : "/machine:x64 /INCREMENTAL:NO",
 				"role" : "flags"
 			},
 			{
@@ -465,7 +451,7 @@
 			},
 			{
 				"backtrace" : 4,
-				"fragment" : "..\\flutter\\Debug\\flutter_wrapper_app.lib",
+				"fragment" : "..\\flutter\\Release\\flutter_wrapper_app.lib",
 				"role" : "libraries"
 			},
 			{
@@ -485,12 +471,12 @@
 			},
 			{
 				"backtrace" : 8,
-				"fragment" : "..\\plugins\\app_links\\Debug\\app_links_plugin.lib",
+				"fragment" : "..\\plugins\\app_links\\Release\\app_links_plugin.lib",
 				"role" : "libraries"
 			},
 			{
 				"backtrace" : 9,
-				"fragment" : "..\\plugins\\url_launcher_windows\\Debug\\url_launcher_windows_plugin.lib",
+				"fragment" : "..\\plugins\\url_launcher_windows\\Release\\url_launcher_windows_plugin.lib",
 				"role" : "libraries"
 			},
 			{

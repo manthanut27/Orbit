@@ -4,14 +4,18 @@ import { AppError, formatErrorEnvelope, redactSensitiveDetails } from '../src/li
 import {
   isReservedOsShortcut,
   isSafeQuickLaunchTarget,
+  targetIdeSchema,
+  triggerIdeScopeSchema,
+  updateWallpaperSchema,
   WALLPAPER_MAX_BYTES,
   wallpaperUploadUrlRequestSchema,
 } from '../src/schemas/orbitFeatures.js';
 import { extractBearerToken } from '../src/plugins/auth.js';
 import { computeAnalyticsSummary } from '../src/routes/focus.js';
+import { sanitizePostgrestSearchTerm } from '../src/routes/notes.js';
 import { isSafePublicHttpUrl } from '../src/routes/research.js';
 import { assertOwnedStoragePath, buildUserStoragePath } from '../src/routes/storage.js';
-import { hasConflict, sanitizeSyncPayload } from '../src/routes/sync.js';
+import { hasConflict, sanitizeSyncPayload, validateSyncPayload } from '../src/routes/sync.js';
 
 describe('env validation', () => {
   it('parses valid environment variables', () => {
@@ -88,6 +92,54 @@ describe('orbit feature validation helpers', () => {
     expect(isReservedOsShortcut('Ctrl+Shift+O')).toBe(false);
   });
 
+  it('supports canonical IDE enums including claude_code, claude_desktop, and chatgpt_desktop', () => {
+    for (const ide of ['antigravity', 'claude_code', 'claude_desktop', 'chatgpt_desktop', 'other']) {
+      expect(targetIdeSchema.safeParse(ide).success).toBe(true);
+    }
+    expect(targetIdeSchema.safeParse('unknown_ide').success).toBe(false);
+
+    for (const scope of [
+      'antigravity',
+      'claude_code',
+      'claude_desktop',
+      'chatgpt_desktop',
+      'any_supported',
+    ]) {
+      expect(triggerIdeScopeSchema.safeParse(scope).success).toBe(true);
+    }
+    expect(triggerIdeScopeSchema.safeParse('other').success).toBe(false);
+  });
+
+  it('enforces cloud consent refinement on updateWallpaperSchema', () => {
+    expect(
+      updateWallpaperSchema.safeParse({
+        storage_path: 'user-1/wp.mp4',
+        source_kind: 'local_only',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      updateWallpaperSchema.safeParse({
+        storage_path: 'user-1/wp.mp4',
+        source_kind: 'cloud_synced',
+        storage_consent_at: null,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      updateWallpaperSchema.safeParse({
+        storage_path: 'user-1/wp.mp4',
+        source_kind: 'cloud_synced',
+        storage_consent_at: '2026-12-24T12:00:00.000Z',
+      }).success,
+    ).toBe(true);
+
+    expect(updateWallpaperSchema.safeParse({ pause_on_battery: false }).success).toBe(true);
+    expect(
+      updateWallpaperSchema.safeParse({ storage_path: null, source_kind: 'local_only' }).success,
+    ).toBe(true);
+  });
+
   it('validates wallpaper upload consent, MIME, and max byte size', () => {
     expect(
       wallpaperUploadUrlRequestSchema.safeParse({
@@ -150,6 +202,55 @@ describe('sync helpers', () => {
     expect(sanitized.id).toBe('entity-1');
     expect(sanitized.created_at).toBeUndefined();
     expect(sanitized.updated_at).toBeUndefined();
+  });
+
+  it('validates sync payloads against entity safety schemas', () => {
+    expect(
+      validateSyncPayload('bookmark', {
+        id: '1',
+        user_id: 'user-1',
+        url: 'javascript:alert(1)',
+      }),
+    ).toMatch(/http or https/i);
+
+    expect(
+      validateSyncPayload('quick_launch_profile', {
+        id: '1',
+        user_id: 'user-1',
+        items: [{ type: 'app', label: 'Shell', target: 'powershell -command whoami' }],
+      }),
+    ).toMatch(/Unsafe or invalid/i);
+
+    expect(
+      validateSyncPayload('hotkey_profile', {
+        id: '1',
+        user_id: 'user-1',
+        bindings: { lock: 'Win+L' },
+      }),
+    ).toMatch(/Reserved Windows OS shortcuts/i);
+
+    expect(
+      validateSyncPayload('window_snap_preset', {
+        id: '1',
+        user_id: 'user-1',
+        zones: [{ id: 'bad', monitorIndex: 0, x: 1.5, y: 0, width: 0.5, height: 1 }],
+      }),
+    ).toBeTruthy();
+
+    expect(
+      validateSyncPayload('voice_macro', {
+        id: '1',
+        user_id: 'user-1',
+        target_ide: 'invalid_ide',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('sanitizes PostgREST .or() filter metacharacters in notes search', () => {
+    expect(sanitizePostgrestSearchTerm('100%_done,title.eq.(secret)\\')).toBe(
+      '100\\%\\_done title eq secret \\\\',
+    );
+    expect(sanitizePostgrestSearchTerm(' , . ( ) ')).toBe('');
   });
 });
 

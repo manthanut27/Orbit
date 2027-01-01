@@ -264,10 +264,12 @@ class GeminiService {
     final trimmed = key.trim();
     if (trimmed.isEmpty) return false;
     final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$model?key=$trimmed',
+      'https://generativelanguage.googleapis.com/v1beta/models/$model',
     );
     try {
-      final res = await _http.get(uri).timeout(const Duration(seconds: 12));
+      final res = await _http
+          .get(uri, headers: {'x-goog-api-key': trimmed})
+          .timeout(const Duration(seconds: 12));
       return res.statusCode == 200;
     } catch (_) {
       return false;
@@ -284,7 +286,7 @@ class GeminiService {
     }
 
     final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${apiKey.trim()}',
+      'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent',
     );
 
     final systemInstruction = '''
@@ -319,7 +321,10 @@ If the user asks to perform a desktop action (for example "open whatsapp", "laun
       final res = await _http
           .post(
             uri,
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey.trim(),
+            },
             body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 30));

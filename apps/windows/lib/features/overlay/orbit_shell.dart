@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ffi' hide Size;
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
+import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import 'package:tray_manager/tray_manager.dart' hide Image;
 import 'package:win32/win32.dart' show HWND;
 import 'package:window_manager/window_manager.dart';
 import '../../app/orbit_providers.dart';
+import '../../core/theme/orbit_backdrop.dart';
 import '../../core/theme/orbit_tokens.dart';
 import '../../platform/windows/hotkey_service.dart';
 import '../../platform/windows/local_dev_probe.dart';
@@ -32,6 +34,7 @@ import '../spotify/spotify_widget.dart';
 import '../voice/gemini_audio_service.dart';
 import '../voice/voice_control_sheet.dart';
 import '../voice/voice_controller.dart';
+import '../wallpaper/wallpaper_controller.dart';
 
 // Orbit Island pitch-black palette (mirrors docs/DESIGN.md).
 const Color _kLedgeBlack = Color(0xFF000000);
@@ -45,7 +48,21 @@ const Color _kLedgeWhite18 = Color(0x2EFFFFFF);
 const Color _kLedgeWhite10 = Color(0x1AFFFFFF);
 const Color _kLedgeWhite08 = Color(0x14FFFFFF);
 
-enum _LedgeTab { home, tray, clipboard, notes, stats, grid }
+enum _LedgeTab { home, tray, clipboard, ai, notes, stats, grid }
+
+class RequestedLedgeTabNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void request(String tab) => state = tab;
+
+  void clear() => state = null;
+}
+
+final requestedLedgeTabProvider =
+    NotifierProvider<RequestedLedgeTabNotifier, String?>(
+  RequestedLedgeTabNotifier.new,
+);
 
 class OrbitShell extends ConsumerStatefulWidget {
   final bool enableNativePolling;
@@ -71,6 +88,7 @@ class _OrbitShellState extends ConsumerState<OrbitShell> {
   StreamSubscription<int>? _hotkeySub;
   bool _voiceDialogOpen = false;
   bool _wasFullscreen = false;
+  bool _pollInFlight = false;
   int _outsideTicks = 0;
 
   @override
@@ -164,88 +182,98 @@ class _OrbitShellState extends ConsumerState<OrbitShell> {
 
   void _startPolling() {
     _pollTimer = Timer.periodic(const Duration(milliseconds: 200), (_) async {
-      final bridge = ref.read(nativeBridgeProvider);
-      final shellMode = ref.read(orbitShellModeProvider);
+      if (!mounted || _pollInFlight) return;
+      _pollInFlight = true;
+      try {
+        final bridge = ref.read(nativeBridgeProvider);
+        final shellMode = ref.read(orbitShellModeProvider);
 
-      // Orbit's user-launched Full-Screen Mode never self-hides on 3rd-party checks.
-      if (shellMode != OrbitShellMode.fullScreenWorkspace) {
-        final fsCheck = await bridge.checkThirdPartyFullscreen(selfPid: pid);
-        if (fsCheck.isThirdPartyFullscreen && !fsCheck.isSelfWindow) {
-          if (shellMode != OrbitShellMode.hiddenThirdPartyFullscreen) {
-            _wasFullscreen = true;
-            _outsideTicks = 0;
-            await ref
-                .read(orbitShellModeProvider.notifier)
-                .setMode(OrbitShellMode.hiddenThirdPartyFullscreen);
+        // Orbit's user-launched Full-Screen Mode never self-hides on 3rd-party checks.
+        if (shellMode != OrbitShellMode.fullScreenWorkspace) {
+          final fsCheck = await bridge.checkThirdPartyFullscreen(selfPid: pid);
+          if (!mounted) return;
+          if (fsCheck.isThirdPartyFullscreen && !fsCheck.isSelfWindow) {
+            if (shellMode != OrbitShellMode.hiddenThirdPartyFullscreen) {
+              _wasFullscreen = true;
+              _outsideTicks = 0;
+              await ref
+                  .read(orbitShellModeProvider.notifier)
+                  .setMode(OrbitShellMode.hiddenThirdPartyFullscreen);
+            }
+            return;
           }
-          return;
-        }
-        if (!fsCheck.isThirdPartyFullscreen &&
-            _wasFullscreen &&
-            shellMode == OrbitShellMode.hiddenThirdPartyFullscreen) {
-          _wasFullscreen = false;
-          await ref
-              .read(orbitShellModeProvider.notifier)
-              .setMode(OrbitShellMode.collapsedPill);
-          return;
-        }
-      } else {
-        return;
-      }
-
-      final cursor = await bridge.getCursorPosition();
-      if (cursor == null) return;
-
-      final mode = ref.read(overlayModeProvider);
-      if (mode == OverlayMode.hidden || mode == OverlayMode.indicator) {
-        final now = DateTime.now();
-        if (_cachedMonitor == null ||
-            now.difference(_monitorCachedAt) > const Duration(seconds: 5)) {
-          _cachedMonitor = await bridge.getPrimaryMonitorBounds();
-          _monitorCachedAt = now;
-        }
-        final monitor = _cachedMonitor!;
-        final centerX = monitor.left + monitor.width / 2;
-        final inTopHotZone = cursor.dx >= centerX - 240 &&
-            cursor.dx <= centerX + 240 &&
-            cursor.dy >= monitor.top &&
-            cursor.dy <= monitor.top + 10;
-        if (inTopHotZone) {
-          _outsideTicks = 0;
-          await ref
-              .read(orbitShellModeProvider.notifier)
-              .setMode(OrbitShellMode.expandedStrip);
-        } else if (mode == OverlayMode.indicator && !_wasFullscreen) {
-          _outsideTicks++;
-          // Auto-hide completely when not hovered for ~1.6s (8 * 200ms).
-          if (_outsideTicks >= 8) {
-            _outsideTicks = 0;
-            await bridge.setOverlayMode(OverlayMode.hidden);
-          }
-        }
-      } else if (mode == OverlayMode.strip || mode == OverlayMode.dashboard) {
-        final isTopRoute = mounted && (ModalRoute.of(context)?.isCurrent ?? true);
-        if (!isTopRoute) {
-          _outsideTicks = 0;
-          return;
-        }
-        final bounds = await bridge.getWindowBounds();
-        if (bounds == null) return;
-        final expanded = bounds.inflate(16);
-        if (expanded.contains(cursor)) {
-          _outsideTicks = 0;
-        } else {
-          _outsideTicks++;
-          // Close dashboard quickly on click/leave (~400ms); keep hover strip ~1.2s.
-          final threshold = mode == OverlayMode.dashboard ? 2 : 6;
-          if (_outsideTicks >= threshold) {
-            _outsideTicks = 0;
+          if (!fsCheck.isThirdPartyFullscreen &&
+              _wasFullscreen &&
+              shellMode == OrbitShellMode.hiddenThirdPartyFullscreen) {
+            _wasFullscreen = false;
             await ref
                 .read(orbitShellModeProvider.notifier)
                 .setMode(OrbitShellMode.collapsedPill);
-            await bridge.setOverlayMode(OverlayMode.hidden);
+            return;
+          }
+        } else {
+          return;
+        }
+
+        final cursor = await bridge.getCursorPosition();
+        if (!mounted || cursor == null) return;
+
+        final mode = ref.read(overlayModeProvider);
+        if (mode == OverlayMode.hidden || mode == OverlayMode.indicator) {
+          final now = DateTime.now();
+          if (_cachedMonitor == null ||
+              now.difference(_monitorCachedAt) > const Duration(seconds: 5)) {
+            _cachedMonitor = await bridge.getPrimaryMonitorBounds();
+            if (!mounted) return;
+            _monitorCachedAt = now;
+          }
+          final monitor = _cachedMonitor!;
+          final centerX = monitor.left + monitor.width / 2;
+          final inTopHotZone = cursor.dx >= centerX - 240 &&
+              cursor.dx <= centerX + 240 &&
+              cursor.dy >= monitor.top &&
+              cursor.dy <= monitor.top + 10;
+          if (inTopHotZone) {
+            _outsideTicks = 0;
+            await ref
+                .read(orbitShellModeProvider.notifier)
+                .setMode(OrbitShellMode.expandedStrip);
+          } else if (mode == OverlayMode.indicator && !_wasFullscreen) {
+            _outsideTicks++;
+            // Auto-hide completely when not hovered for ~1.6s (8 * 200ms).
+            if (_outsideTicks >= 8) {
+              _outsideTicks = 0;
+              await bridge.setOverlayMode(OverlayMode.hidden);
+            }
+          }
+        } else if (mode == OverlayMode.strip || mode == OverlayMode.dashboard) {
+          final isTopRoute = mounted && (ModalRoute.of(context)?.isCurrent ?? true);
+          if (!isTopRoute) {
+            _outsideTicks = 0;
+            return;
+          }
+          final bounds = await bridge.getWindowBounds();
+          if (!mounted || bounds == null) return;
+          final expanded = bounds.inflate(16);
+          if (expanded.contains(cursor)) {
+            _outsideTicks = 0;
+          } else {
+            _outsideTicks++;
+            // Close dashboard quickly on click/leave (~400ms); keep hover strip ~1.2s.
+            final threshold = mode == OverlayMode.dashboard ? 2 : 6;
+            if (_outsideTicks >= threshold) {
+              _outsideTicks = 0;
+              await ref
+                  .read(orbitShellModeProvider.notifier)
+                  .setMode(OrbitShellMode.collapsedPill);
+              await bridge.setOverlayMode(OverlayMode.hidden);
+            }
           }
         }
+      } catch (e, st) {
+        debugPrint('OrbitShell poll tick failed: $e\n$st');
+      } finally {
+        _pollInFlight = false;
       }
     });
 
@@ -302,6 +330,25 @@ class _OrbitShellState extends ConsumerState<OrbitShell> {
     }
   }
 
+  Future<void> _openDashboardAndSettings() async {
+    if (!mounted) return;
+    await ref
+        .read(orbitShellModeProvider.notifier)
+        .setMode(OrbitShellMode.dashboardOverlay);
+    if (Platform.isWindows) {
+      try {
+        final window = WindowManager.instance.getCurrent();
+        window?.show();
+        window?.focus();
+      } catch (_) {
+        // Non-fatal if window manager handle isn't ready.
+      }
+    }
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    await _openSettingsDialog(context);
+  }
+
   void _onTrayMenuEvent(MenuEvent event) {
     if (event is! MenuItemClickedEvent) return;
     final item = _trayMenu?.getItemById(event.itemId);
@@ -311,7 +358,11 @@ class _OrbitShellState extends ConsumerState<OrbitShell> {
             .read(orbitShellModeProvider.notifier)
             .setMode(OrbitShellMode.dashboardOverlay);
         break;
+      case 'Open Settings':
+        unawaited(_openDashboardAndSettings());
+        break;
       case 'Sync Now':
+        // Note: 'Sync Now' is currently dead — no matching item is added to the tray menu in main.dart.
         ref.read(syncProvider.notifier).syncNow();
         break;
       case 'Exit Orbit':
@@ -373,6 +424,31 @@ class _OrbitShellState extends ConsumerState<OrbitShell> {
       return Theme(data: OrbitTokens.highContrastTheme(), child: content);
     }
     return content;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Settings Dialog Helper (shared by tray menu and dashboard UI)
+// ---------------------------------------------------------------------------
+final Expando<bool> _settingsDialogOpenByNavigator = Expando<bool>(
+  'orbit_settings_dialog_open',
+);
+
+/// Opens [SettingsDialog] once per active [Navigator], avoiding duplicate
+/// stacked dialogs and returning safely if [context] is unmounted.
+Future<void> _openSettingsDialog(BuildContext context) async {
+  if (!context.mounted) return;
+  final navigator = Navigator.maybeOf(context);
+  if (navigator == null) return;
+  if (_settingsDialogOpenByNavigator[navigator] == true) return;
+  _settingsDialogOpenByNavigator[navigator] = true;
+  try {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const SettingsDialog(),
+    );
+  } finally {
+    _settingsDialogOpenByNavigator[navigator] = false;
   }
 }
 
@@ -778,11 +854,13 @@ class _SecondaryActivityInfo {
   final IconData icon;
   final Color color;
   final String tooltip;
+  final bool opensAiTab;
 
   const _SecondaryActivityInfo({
     required this.icon,
     required this.color,
     required this.tooltip,
+    this.opensAiTab = false,
   });
 }
 
@@ -795,12 +873,12 @@ _SecondaryActivityInfo? _resolveSecondaryActivity({
   if (runningAi.isNotEmpty && hasMedia) {
     final primary = runningAi.first;
     final tone = _ideTone(runningAi, primary.source);
+    final isAwaiting = primary.state == AgenticTaskState.awaitingApproval;
     return _SecondaryActivityInfo(
-      icon: primary.state == AgenticTaskState.awaitingApproval
-          ? Icons.shield_outlined
-          : Icons.auto_awesome,
+      icon: isAwaiting ? Icons.shield_outlined : Icons.auto_awesome,
       color: _ledgeToneColor(tone),
       tooltip: '${_ideShortLabel(primary.source)}: ${_ideStatusLabel(primary, tone)}',
+      opensAiTab: !isAwaiting,
     );
   }
   if (runningAi.length >= 2) {
@@ -997,7 +1075,14 @@ class _CollapsedPillIsland extends ConsumerWidget {
                 _SecondaryActivityBubble(
                   info: secondary,
                   highContrast: highContrast,
-                  onTap: onOpenDashboard,
+                  onTap: () {
+                    if (secondary.opensAiTab) {
+                      ref
+                          .read(requestedLedgeTabProvider.notifier)
+                          .request('ai');
+                    }
+                    onOpenDashboard();
+                  },
                 ),
               ],
             ],
@@ -1123,6 +1208,7 @@ class _ExpandedPillStripState extends ConsumerState<_ExpandedPillStrip> {
 
     final spotifyState = ref.watch(spotifyProvider);
     final smtc = ref.watch(smtcProvider);
+    final focusTimer = ref.watch(focusTimerProvider);
     final hasMedia = spotifyState.currentTrack != null || smtc.hasTrack;
     final isPlayingNow = spotifyState.currentTrack?.isPlaying ?? smtc.isPlaying;
     final mediaLabel = spotifyState.currentTrack != null
@@ -1293,6 +1379,43 @@ class _ExpandedPillStripState extends ConsumerState<_ExpandedPillStrip> {
                           }
                         },
                       ),
+                      if (focusTimer.isActive) ...[
+                        const _StripDivider(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _kLedgeOrange.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: _kLedgeOrange.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                focusTimer.mode == 'stopwatch'
+                                    ? Icons.timer_outlined
+                                    : Icons.hourglass_bottom_rounded,
+                                size: 12,
+                                color: _kLedgeOrange,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${focusTimer.shortLabel} ${focusTimer.formattedTime}',
+                                style: OrbitTokens.tabularStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: _kLedgeOrange,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const _StripDivider(),
                       _MetricChip(label: 'CPU', value: cpu),
                       const SizedBox(width: 5),
@@ -1314,36 +1437,25 @@ class _ExpandedPillStripState extends ConsumerState<_ExpandedPillStrip> {
                         ],
                       ],
                       const _StripDivider(),
-                      InkWell(
-                        onTap: widget.onExpandDashboard,
-                        borderRadius: BorderRadius.circular(999),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _kLedgeBlue,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
+                      Tooltip(
+                        message: 'Open Dashboard',
+                        child: InkWell(
+                          onTap: widget.onExpandDashboard,
+                          borderRadius: BorderRadius.circular(999),
+                          child: Container(
+                            width: 32,
+                            height: 32,
+                            decoration: const BoxDecoration(
+                              color: _kLedgeBlue,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Center(
+                              child: Icon(
                                 Icons.open_in_full,
-                                size: 12,
+                                size: 14,
                                 color: Colors.white,
                               ),
-                              SizedBox(width: 5),
-                              Text(
-                                'Open',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -1357,7 +1469,12 @@ class _ExpandedPillStripState extends ConsumerState<_ExpandedPillStrip> {
               _SecondaryActivityBubble(
                 info: secondary,
                 highContrast: widget.highContrast,
-                onTap: widget.onExpandDashboard,
+                onTap: () {
+                  if (secondary.opensAiTab) {
+                    ref.read(requestedLedgeTabProvider.notifier).request('ai');
+                  }
+                  widget.onExpandDashboard();
+                },
               ),
             ],
           ],
@@ -1527,6 +1644,30 @@ class _DynamicLedgeDashboardState
     _gitTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) _detectEditorRepos();
     });
+    final pendingTab = ref.read(requestedLedgeTabProvider);
+    if (pendingTab != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _consumeRequestedTab(ref.read(requestedLedgeTabProvider));
+      });
+    }
+  }
+
+  void _consumeRequestedTab(String? requested) {
+    if (requested == null || !mounted) return;
+    final target = switch (requested) {
+      'ai' => _LedgeTab.ai,
+      'tray' => _LedgeTab.tray,
+      'clipboard' => _LedgeTab.clipboard,
+      'notes' => _LedgeTab.notes,
+      'stats' => _LedgeTab.stats,
+      'grid' => _LedgeTab.grid,
+      'home' => _LedgeTab.home,
+      _ => null,
+    };
+    if (target != null && _activeTab != target) {
+      setState(() => _activeTab = target);
+    }
+    ref.read(requestedLedgeTabProvider.notifier).clear();
   }
 
   @override
@@ -1581,6 +1722,22 @@ class _DynamicLedgeDashboardState
   }
 
   Future<void> _promptAddTrayFile() async {
+    if (Platform.isWindows) {
+      try {
+        final selected = await _pickTrayFileNative();
+        if (selected != null && selected.trim().isNotEmpty) {
+          ref.read(ledgeTrayProvider.notifier).addPath(selected.trim());
+        }
+        return;
+      } catch (_) {
+        // Fall back to manual path dialog if native picker fails.
+      }
+    }
+    if (!mounted) return;
+    await _promptAddTrayFileManual();
+  }
+
+  Future<void> _promptAddTrayFileManual() async {
     _trayPathCtrl.clear();
     final path = await showDialog<String>(
       context: context,
@@ -1620,6 +1777,7 @@ class _DynamicLedgeDashboardState
         ],
       ),
     );
+    if (!mounted) return;
     if (path != null && path.trim().isNotEmpty) {
       ref.read(ledgeTrayProvider.notifier).addPath(path);
     }
@@ -1724,26 +1882,37 @@ class _DynamicLedgeDashboardState
         label: 'Settings',
         icon: Icons.settings_outlined,
         tint: _kLedgeWhite55,
-        onTap: () => showDialog(
-          context: context,
-          builder: (_) => const SettingsDialog(),
-        ),
+        onTap: () => _openSettingsDialog(context),
       ),
     ];
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<String?>(requestedLedgeTabProvider, (_, next) {
+      if (next != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _consumeRequestedTab(next);
+        });
+      }
+    });
+
     final metrics = ref.watch(systemMetricsProvider).value;
     final power = ref.watch(powerStatusProvider).value;
     final sync = ref.watch(syncProvider);
     final spotifyState = ref.watch(spotifyProvider);
     final smtc = ref.watch(smtcProvider);
+    final wp = ref.watch(wallpaperControllerProvider);
+    final a11y = ref.watch(accessibilityOverridesProvider);
+    final onBattery = power != null && power.isAvailable && !power.isOnAc;
+    final reducedMotion = a11y.reducedMotion ||
+        (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
     final isPlaying = spotifyState.currentTrack?.isPlaying ?? smtc.isPlaying;
     final statsSnapshot = _buildStatsSnapshot(metrics, power);
 
     final useElongatedHome = _elongated && _activeTab == _LedgeTab.home;
-    final maxShellWidth = useElongatedHome ? 1240.0 : 560.0;
+    final maxShellWidth =
+        useElongatedHome ? 1240.0 : (_activeTab == _LedgeTab.ai ? 640.0 : 560.0);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -1761,7 +1930,47 @@ class _DynamicLedgeDashboardState
                 highContrast: widget.highContrast,
               ),
               clipBehavior: Clip.antiAlias,
-              child: Column(
+              child: Stack(
+                children: [
+                  // Shared live background matching Full-Screen Mode, auto-resized to Dashboard bounds.
+                  if (wp.hasImageWallpaper && !widget.highContrast)
+                    Positioned.fill(
+                      child: Image.file(
+                        File(wp.selectedPath!),
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        height: double.infinity,
+                        alignment: Alignment.center,
+                        errorBuilder: (_, _, _) => OrbitBackdrop(
+                          animate: widget.enableNativePolling,
+                          onBattery: onBattery,
+                          reducedMotion: reducedMotion,
+                          intensity: 0.72,
+                        ),
+                      ),
+                    )
+                  else
+                    Positioned.fill(
+                      child: OrbitBackdrop(
+                        animate: widget.enableNativePolling,
+                        onBattery: onBattery,
+                        reducedMotion: reducedMotion,
+                        intensity: widget.highContrast ? 0.0 : 0.72,
+                      ),
+                    ),
+                  if (!widget.highContrast)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(
+                              alpha: wp.hasImageWallpaper ? 0.56 : 0.36,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   // Top Tab Strip (Orbit Island layout: NO search pill, NO Agentic Hub card)
@@ -1783,10 +1992,7 @@ class _DynamicLedgeDashboardState
                           .read(orbitShellModeProvider.notifier)
                           .setMode(OrbitShellMode.fullScreenWorkspace);
                     },
-                    onSettingsTap: () => showDialog(
-                      context: context,
-                      builder: (_) => const SettingsDialog(),
-                    ),
+                    onSettingsTap: () => _openSettingsDialog(context),
                     onCollapseTap: () => ref
                         .read(orbitShellModeProvider.notifier)
                         .setMode(OrbitShellMode.collapsedPill),
@@ -1840,6 +2046,17 @@ class _DynamicLedgeDashboardState
                             );
                           },
                         ),
+                      _LedgeTab.ai => const SizedBox(
+                          height: 360,
+                          child: Padding(
+                            padding: EdgeInsets.all(14),
+                            child: _LedgeSectionColumn(
+                              title: 'ORBIT AI',
+                              accent: _kLedgeBlue,
+                              child: AiCompanionWidget(),
+                            ),
+                          ),
+                        ),
                       _LedgeTab.notes => SizedBox(
                           height: 190,
                           child: Padding(
@@ -1860,6 +2077,8 @@ class _DynamicLedgeDashboardState
                         ),
                     },
                   ),
+                  ],
+                ),
                 ],
               ),
             ),
@@ -1957,6 +2176,13 @@ class _LedgeTopTabStrip extends StatelessWidget {
                     label: 'Clipboard',
                     selected: activeTab == _LedgeTab.clipboard,
                     onTap: () => onSelectTab(_LedgeTab.clipboard),
+                  ),
+                  const SizedBox(width: 4),
+                  _LedgeTabPill(
+                    icon: Icons.auto_awesome,
+                    label: 'AI',
+                    selected: activeTab == _LedgeTab.ai,
+                    onTap: () => onSelectTab(_LedgeTab.ai),
                   ),
                 ],
               ),
@@ -2227,12 +2453,12 @@ class _ElongatedHomeBody extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
-                      flex: 24,
+                      flex: 22,
                       child: _MusicSection(isPlaying: isPlaying),
                     ),
                     const _VerticalHairline(),
                     const Expanded(
-                      flex: 20,
+                      flex: 26,
                       child: _LedgeSectionColumn(
                         title: 'FOCUS TIMER',
                         accent: _kLedgeOrange,
@@ -2241,7 +2467,7 @@ class _ElongatedHomeBody extends StatelessWidget {
                     ),
                     const _VerticalHairline(),
                     const Expanded(
-                      flex: 24,
+                      flex: 22,
                       child: _LedgeSectionColumn(
                         title: 'TASKS',
                         accent: _kLedgeBlue,
@@ -2250,12 +2476,12 @@ class _ElongatedHomeBody extends StatelessWidget {
                     ),
                     const _VerticalHairline(),
                     Expanded(
-                      flex: 21,
+                      flex: 20,
                       child: _NotesSectionCard(),
                     ),
                     const _VerticalHairline(),
                     Expanded(
-                      flex: 25,
+                      flex: 24,
                       child: _StatsSection(snapshot: statsSnapshot),
                     ),
                   ],
@@ -2656,4 +2882,119 @@ class _QuickNookChip extends StatelessWidget {
       ),
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Native Windows Open File Dialog for Tray (`comdlg32.dll` `GetOpenFileNameW`)
+// ---------------------------------------------------------------------------
+Future<String?> _pickTrayFileNative() async {
+  if (!Platform.isWindows) return null;
+
+  final comdlg = DynamicLibrary.open('comdlg32.dll');
+  final getOpenFileName = comdlg.lookupFunction<
+      Int32 Function(Pointer<_TrayOpenFileNameW>),
+      int Function(Pointer<_TrayOpenFileNameW>)>('GetOpenFileNameW');
+
+  const maxChars = 1024;
+  const ofnFileMustExist = 0x00001000;
+  const ofnPathMustExist = 0x00000800;
+  const ofnNoChangeDir = 0x00000008;
+  const ofnHideReadOnly = 0x00000004;
+
+  final ofn = calloc<_TrayOpenFileNameW>();
+  final fileBuffer = calloc<Uint16>(maxChars);
+  final titlePtr = 'Add File to Orbit Tray'.toNativeUtf16();
+  final filterUnits = _encodeTrayDoubleNullFilter(const [
+    'All Files (*.*)',
+    '*.*',
+  ]);
+
+  try {
+    ofn.ref
+      ..lStructSize = sizeOf<_TrayOpenFileNameW>()
+      ..hwndOwner = nullptr
+      ..hInstance = nullptr
+      ..lpstrFilter = filterUnits.cast<Utf16>()
+      ..lpstrCustomFilter = nullptr
+      ..nMaxCustFilter = 0
+      ..nFilterIndex = 1
+      ..lpstrFile = fileBuffer.cast<Utf16>()
+      ..nMaxFile = maxChars
+      ..lpstrFileTitle = nullptr
+      ..nMaxFileTitle = 0
+      ..lpstrInitialDir = nullptr
+      ..lpstrTitle = titlePtr
+      ..flags =
+          ofnFileMustExist | ofnPathMustExist | ofnNoChangeDir | ofnHideReadOnly
+      ..nFileOffset = 0
+      ..nFileExtension = 0
+      ..lpstrDefExt = nullptr
+      ..lCustData = 0
+      ..lpfnHook = nullptr
+      ..lpTemplateName = nullptr
+      ..pvReserved = nullptr
+      ..dwReserved = 0
+      ..flagsEx = 0;
+
+    final ok = getOpenFileName(ofn);
+    if (ok == 0) return null;
+    final selected = fileBuffer.cast<Utf16>().toDartString().trim();
+    return selected.isEmpty ? null : selected;
+  } finally {
+    calloc.free(filterUnits);
+    calloc.free(titlePtr);
+    calloc.free(fileBuffer);
+    calloc.free(ofn);
+  }
+}
+
+Pointer<Uint16> _encodeTrayDoubleNullFilter(List<String> pairs) {
+  final units = <int>[];
+  for (final s in pairs) {
+    units.addAll(s.codeUnits);
+    units.add(0);
+  }
+  units.add(0);
+  final ptr = calloc<Uint16>(units.length);
+  for (var i = 0; i < units.length; i++) {
+    ptr[i] = units[i];
+  }
+  return ptr;
+}
+
+final class _TrayOpenFileNameW extends Struct {
+  @Uint32()
+  external int lStructSize;
+  external Pointer<Void> hwndOwner;
+  external Pointer<Void> hInstance;
+  external Pointer<Utf16> lpstrFilter;
+  external Pointer<Utf16> lpstrCustomFilter;
+  @Uint32()
+  external int nMaxCustFilter;
+  @Uint32()
+  external int nFilterIndex;
+  external Pointer<Utf16> lpstrFile;
+  @Uint32()
+  external int nMaxFile;
+  external Pointer<Utf16> lpstrFileTitle;
+  @Uint32()
+  external int nMaxFileTitle;
+  external Pointer<Utf16> lpstrInitialDir;
+  external Pointer<Utf16> lpstrTitle;
+  @Uint32()
+  external int flags;
+  @Uint16()
+  external int nFileOffset;
+  @Uint16()
+  external int nFileExtension;
+  external Pointer<Utf16> lpstrDefExt;
+  @IntPtr()
+  external int lCustData;
+  external Pointer<Void> lpfnHook;
+  external Pointer<Utf16> lpTemplateName;
+  external Pointer<Void> pvReserved;
+  @Uint32()
+  external int dwReserved;
+  @Uint32()
+  external int flagsEx;
 }

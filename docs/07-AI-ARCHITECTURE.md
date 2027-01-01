@@ -26,6 +26,7 @@ Use a fixed tool registry with typed JSON schemas. Initial proposed tools:
 - `set_focus_assist` — toggle/sync Windows Do Not Disturb / Focus Assist when supported.
 - `set_display_setting` — adjust display brightness or night light within valid bounds when supported by hardware/OS APIs.
 - `control_ambient_mixer` — play, pause, or adjust volume on the local ambient focus audio mixer.
+- `draft_whatsapp_message` — open WhatsApp via an official `whatsapp://send` URI with a pre-filled message (1–1000 characters, no control characters, optional sanitized 7–15 digit phone number) for the user to review and press Send manually; never auto-sends.
 
 Tool list and schemas must be versioned. The model must never provide arbitrary executable command strings. All newly added desktop tools follow the same schema validation, native boundary checks, and explicit user approval lifecycle (Section 4), and must report unsupported/unavailable OS or hardware states honestly rather than fabricating success.
 
@@ -94,6 +95,8 @@ When Antigravity `/swarm` status is available through an explicit user-configure
 - Do not include Orbit notes, tasks, or IDE metadata in prompt handoffs without explicit user selection and review.
 - Provide a way to clear AI conversation history according to the app's retention model.
 - Avoid sending personal content to the backend search service.
+- **Spotify PKCE loopback listener:** Desktop OAuth uses a temporary loopback server on `http://127.0.0.1:43821/callback` (`shared: false`, RFC 7636 S256 PKCE + CSRF `state`) started only during user-initiated sign-in, bounded by a timeout, and always closed in `finally`. Authorization codes, verifiers, and tokens are never logged.
+- **Ledge in-memory privacy bounds:** Ledge clipboard history (capped at 20 unpinned entries; pinned items preserved) and Ledge Tray file-path links are strictly in-memory Riverpod stores (`LedgeClipboardNotifier`, `LedgeTrayNotifier`). They perform zero SQLite/disk persistence, zero file copying/reading/modification, zero logging, and zero network or Gemini transmission.
 
 ## 9. Failure handling
 Handle invalid keys, quota exhaustion, model unavailability, malformed tool calls, unsafe arguments, search-provider outage, network interruption, STT capture/recognition failures, unrecognized voice intent, unavailable target IDEs, and malformed or stale IDE/`/swarm` status signals. On failure, do not execute a partial or ambiguous desktop action, do not auto-send a draft prompt, and report unavailable/stale status as `unknown` rather than fabricating readings.
