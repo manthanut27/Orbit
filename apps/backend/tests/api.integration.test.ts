@@ -657,4 +657,253 @@ describe('Orbit Backend Integration Tests', () => {
     });
     expect(dlResB.statusCode).toBe(404);
   });
+
+  it('rejects unsafe payloads via /v1/sync/push and upserts ide_preference by user_id,ide_key', async () => {
+    const authA = { authorization: 'Bearer token-user-a' };
+
+    const unsafePush = await app.inject({
+      method: 'POST',
+      url: '/v1/sync/push',
+      headers: authA,
+      payload: {
+        mutations: [
+          {
+            mutationId: '30000000-0000-4000-8000-000000000001',
+            entityType: 'quick_launch_profile',
+            entityId: '40000000-0000-4000-8000-000000000001',
+            operation: 'upsert',
+            payload: {
+              name: 'Shell',
+              items: [{ type: 'app', label: 'Bad', target: 'powershell -command ls' }],
+            },
+          },
+          {
+            mutationId: '30000000-0000-4000-8000-000000000002',
+            entityType: 'hotkey_profile',
+            entityId: '40000000-0000-4000-8000-000000000002',
+            operation: 'upsert',
+            payload: {
+              name: 'OS Conflict',
+              bindings: { lock: 'Win+L' },
+            },
+          },
+          {
+            mutationId: '30000000-0000-4000-8000-000000000003',
+            entityType: 'window_snap_preset',
+            entityId: '40000000-0000-4000-8000-000000000003',
+            operation: 'upsert',
+            payload: {
+              name: 'Invalid Zone',
+              zones: [{ id: 'z1', monitorIndex: 0, x: 0, y: 0, width: 0, height: 1 }],
+            },
+          },
+          {
+            mutationId: '30000000-0000-4000-8000-000000000004',
+            entityType: 'bookmark',
+            entityId: '40000000-0000-4000-8000-000000000004',
+            operation: 'upsert',
+            payload: {
+              title: 'XSS',
+              url: 'javascript:alert(1)',
+            },
+          },
+          {
+            mutationId: '30000000-0000-4000-8000-000000000005',
+            entityType: 'wallpaper',
+            entityId: '40000000-0000-4000-8000-000000000005',
+            operation: 'upsert',
+            payload: {
+              name: 'Foreign',
+              source_kind: 'cloud_synced',
+              storage_path: '22222222-2222-4222-8222-222222222222/other.mp4',
+              storage_consent_at: '2026-12-24T12:00:00.000Z',
+            },
+          },
+        ],
+      },
+    });
+    expect(unsafePush.statusCode).toBe(200);
+    for (const res of unsafePush.json().results) {
+      expect(res.status).toBe('rejected');
+    }
+
+    // ide_preference upserts on (user_id, ide_key) even when entityId changes
+    const pref1 = await app.inject({
+      method: 'POST',
+      url: '/v1/sync/push',
+      headers: authA,
+      payload: {
+        mutations: [
+          {
+            mutationId: '30000000-0000-4000-8000-000000000010',
+            entityType: 'ide_preference',
+            entityId: '40000000-0000-4000-8000-000000000010',
+            operation: 'upsert',
+            payload: { ide_key: 'claude_code', detection_enabled: true },
+          },
+        ],
+      },
+    });
+    expect(pref1.statusCode).toBe(200);
+    expect(pref1.json().results[0].status).toBe('applied');
+
+    const pref2 = await app.inject({
+      method: 'POST',
+      url: '/v1/sync/push',
+      headers: authA,
+      payload: {
+        mutations: [
+          {
+            mutationId: '30000000-0000-4000-8000-000000000011',
+            entityType: 'ide_preference',
+            entityId: '40000000-0000-4000-8000-000000000011',
+            operation: 'upsert',
+            payload: { ide_key: 'claude_code', detection_enabled: false },
+          },
+        ],
+      },
+    });
+    expect(pref2.statusCode).toBe(200);
+    expect(pref2.json().results[0].status).toBe('applied');
+    expect(store.tables.ide_integration_preferences).toHaveLength(1);
+    expect(store.tables.ide_integration_preferences[0]?.detection_enabled).toBe(false);
+  });
+
+  it('surfaces sync_idempotency upsert errors instead of ignoring them', async () => {
+    const baseFactory = createMockSupabaseFactory(store);
+    const failingFactory = {
+      anonClient: baseFactory.anonClient,
+      createUserClient(accessToken: string) {
+        const client = baseFactory.createUserClient(accessToken);
+        const origFrom = client.from.bind(client);
+        client.from = ((table: string) => {
+          const qb = origFrom(table) as ReturnType<typeof client.from>;
+          if (table === 'sync_idempotency') {
+            const origUpsert = qb.upsert.bind(qb);
+            qb.upsert = ((data: unknown, opts?: unknown) => {
+              void origUpsert;
+              void data;
+              void opts;
+              return Promise.resolve({
+                data: null,
+                error: { code: '50000', message: 'idempotency write failed' },
+              });
+            }) as typeof qb.upsert;
+          }
+          return qb;
+        }) as typeof client.from;
+        return client;
+      },
+    };
+
+    const failApp = await buildApp({
+      env: TEST_ENV,
+      supabaseFactory: failingFactory,
+      searchProvider: null,
+    });
+    try {
+      const res = await failApp.inject({
+        method: 'POST',
+        url: '/v1/sync/push',
+        headers: { authorization: 'Bearer token-user-a' },
+        payload: {
+          mutations: [
+            {
+              mutationId: '50000000-0000-4000-8000-000000000001',
+              entityType: 'task',
+              entityId: '60000000-0000-4000-8000-000000000001',
+              operation: 'upsert',
+              payload: { title: 'Test Task' },
+            },
+          ],
+        },
+      });
+      expect(res.statusCode).toBeGreaterThanOrEqual(400);
+      expect(res.json().error).toBeDefined();
+    } finally {
+      await failApp.close();
+    }
+  });
+
+  it('validates avatar_path ownership in PATCH /v1/me and handles notes search metacharacters', async () => {
+    const authA = { authorization: 'Bearer token-user-a' };
+
+    const foreignAvatar = await app.inject({
+      method: 'PATCH',
+      url: '/v1/me',
+      headers: authA,
+      payload: { avatar_path: '22222222-2222-4222-8222-222222222222/avatars/me.png' },
+    });
+    expect(foreignAvatar.statusCode).toBe(403);
+
+    const traversalAvatar = await app.inject({
+      method: 'PATCH',
+      url: '/v1/me',
+      headers: authA,
+      payload: { avatar_path: '11111111-1111-4111-8111-111111111111/../other/me.png' },
+    });
+    expect(traversalAvatar.statusCode).toBe(403);
+
+    // Ensure profile exists first (mirrors GET /v1/me bootstrap)
+    await app.inject({ method: 'GET', url: '/v1/me', headers: authA });
+
+    const ownAvatar = await app.inject({
+      method: 'PATCH',
+      url: '/v1/me',
+      headers: authA,
+      payload: { avatar_path: '11111111-1111-4111-8111-111111111111/avatars/me.png' },
+    });
+    expect(ownAvatar.statusCode).toBe(200);
+    expect(ownAvatar.json().profile.avatar_path).toBe(
+      '11111111-1111-4111-8111-111111111111/avatars/me.png',
+    );
+
+    const nullAvatar = await app.inject({
+      method: 'PATCH',
+      url: '/v1/me',
+      headers: authA,
+      payload: { avatar_path: null },
+    });
+    expect(nullAvatar.statusCode).toBe(200);
+    expect(nullAvatar.json().profile.avatar_path).toBeNull();
+
+    // Notes search with PostgREST metacharacters does not error
+    await app.inject({
+      method: 'POST',
+      url: '/v1/notes',
+      headers: authA,
+      payload: { title: 'Release Notes', body: 'Status update' },
+    });
+    const searchRes = await app.inject({
+      method: 'GET',
+      url: `/v1/notes?q=${encodeURIComponent('Release,title.eq.(other)%_')}`,
+      headers: authA,
+    });
+    expect(searchRes.statusCode).toBe(200);
+  });
+
+  it('uses WALLPAPER_STORAGE_BUCKET from validated env passed to registerWallpaperRoutes', async () => {
+    const customApp = await buildApp({
+      env: { ...TEST_ENV, WALLPAPER_STORAGE_BUCKET: 'custom-wallpapers' },
+      supabaseFactory: createMockSupabaseFactory(store),
+      searchProvider: null,
+    });
+    try {
+      const res = await customApp.inject({
+        method: 'POST',
+        url: '/v1/wallpapers/upload-url',
+        headers: { authorization: 'Bearer token-user-a' },
+        payload: {
+          fileName: 'env-bucket.mp4',
+          mimeType: 'video/mp4',
+          fileSizeBytes: 1024,
+          consent: true,
+        },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().bucket).toBe('custom-wallpapers');
+    } finally {
+      await customApp.close();
+    }
+  });
 });

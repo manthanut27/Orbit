@@ -66,22 +66,20 @@ class LedgeTrayView extends ConsumerWidget {
     final hasUnpinned = items.any((item) => !item.pinned);
 
     return SizedBox(
-      height: 120,
+      height: 168,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
             Expanded(
               child: items.isEmpty
-                  ? _EmptyNookState(
-                      icon: Icons.inbox_outlined,
-                      title: 'Tray is empty',
-                      subtitle: 'In-memory file links only — never copied.',
-                      actionLabel: onAddFile != null ? 'Add file' : null,
-                      onAction: onAddFile,
-                    )
+                  ? _TrayEmptyState(onAddFile: onAddFile)
                   : ListView.separated(
                       scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: 2,
+                      ),
                       itemCount: items.length,
                       separatorBuilder: (_, _) => const SizedBox(width: 10),
                       itemBuilder: (context, index) {
@@ -97,27 +95,178 @@ class LedgeTrayView extends ConsumerWidget {
                       },
                     ),
             ),
-            const SizedBox(width: 10),
-            Container(width: 1, height: 72, color: _kWhite10),
-            const SizedBox(width: 10),
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                _NookSideButton(
-                  icon: Icons.add,
-                  tooltip: 'Add file link',
-                  onTap: onAddFile,
-                  accent: _kBlue,
-                ),
-                const SizedBox(height: 8),
-                _NookSideButton(
-                  icon: Icons.delete_sweep_outlined,
-                  tooltip: 'Clear unpinned',
-                  onTap: hasUnpinned ? notifier.clearUnpinned : null,
-                ),
-              ],
+            const SizedBox(width: 12),
+            Container(width: 1, height: 104, color: _kWhite10),
+            const SizedBox(width: 12),
+            SizedBox(
+              width: 48,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _TraySideAction(
+                    icon: Icons.add,
+                    label: 'Add',
+                    tooltip: 'Add file link',
+                    onTap: onAddFile,
+                    accent: _kBlue,
+                  ),
+                  const SizedBox(height: 12),
+                  _TraySideAction(
+                    icon: Icons.delete_sweep_outlined,
+                    label: 'Clear',
+                    tooltip: 'Clear unpinned',
+                    onTap: hasUnpinned ? notifier.clearUnpinned : null,
+                  ),
+                ],
+              ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TrayEmptyState extends StatelessWidget {
+  final VoidCallback? onAddFile;
+
+  const _TrayEmptyState({this.onAddFile});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.08),
+                shape: BoxShape.circle,
+                border: Border.all(color: _kWhite10),
+              ),
+              child: const Icon(
+                Icons.inbox_outlined,
+                size: 19,
+                color: _kWhite55,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Tray is empty',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 2),
+            const Text(
+              'In-memory file links only — never copied.',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11, color: _kWhite55),
+            ),
+            if (onAddFile != null) ...[
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: onAddFile,
+                icon: const Icon(Icons.add, size: 15),
+                label: const Text('Add file'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _kBlue,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TraySideAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final Color? accent;
+
+  const _TraySideAction({
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.onTap,
+    this.accent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    final fg = enabled ? Colors.white : _kWhite55;
+    final bg = enabled
+        ? (accent != null ? accent!.withValues(alpha: 0.24) : _kWhite18)
+        : _kWhite10;
+    final border = enabled
+        ? (accent != null ? accent!.withValues(alpha: 0.6) : _kWhite18)
+        : _kWhite10;
+    final labelColor =
+        enabled ? Colors.white.withValues(alpha: 0.9) : _kWhite55;
+
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: bg,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: border),
+                ),
+                child: Icon(icon, size: 17, color: fg),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w500,
+                  color: labelColor,
+                  height: 1.1,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -172,77 +321,93 @@ class _TrayFileTile extends StatelessWidget {
     final (icon, tint) = _iconForExtension(item.extension);
 
     return SizedBox(
-      width: 72,
+      width: 88,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              InkWell(
-                onTap: onOpen,
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.08),
+          SizedBox(
+            width: 76,
+            height: 62,
+            child: Stack(
+              children: [
+                Positioned(
+                  top: 6,
+                  left: 12,
+                  child: InkWell(
+                    onTap: onOpen,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: item.pinned
-                          ? _kBlue.withValues(alpha: 0.65)
-                          : _kWhite10,
+                    child: Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: item.pinned
+                              ? _kBlue.withValues(alpha: 0.65)
+                              : _kWhite10,
+                        ),
+                      ),
+                      child: Icon(icon, size: 24, color: tint),
                     ),
                   ),
-                  child: Icon(icon, size: 24, color: tint),
                 ),
-              ),
-              Positioned(
-                top: -5,
-                left: -5,
-                child: _MiniIconBadge(
-                  icon: item.pinned
-                      ? Icons.push_pin
-                      : Icons.push_pin_outlined,
-                  color: item.pinned ? _kBlue : _kWhite55,
-                  tooltip: item.pinned ? 'Unpin' : 'Pin',
-                  onTap: onTogglePin,
+                Positioned(
+                  top: 0,
+                  left: 2,
+                  child: _MiniIconBadge(
+                    icon: item.pinned
+                        ? Icons.push_pin
+                        : Icons.push_pin_outlined,
+                    color: item.pinned ? _kBlue : _kWhite55,
+                    tooltip: item.pinned ? 'Unpin' : 'Pin',
+                    onTap: onTogglePin,
+                  ),
                 ),
-              ),
-              Positioned(
-                top: -5,
-                right: -5,
-                child: _MiniIconBadge(
-                  icon: Icons.close,
-                  color: _kWhite55,
-                  tooltip: 'Remove link',
-                  onTap: onRemove,
+                Positioned(
+                  top: 0,
+                  right: 2,
+                  child: _MiniIconBadge(
+                    icon: Icons.close,
+                    color: _kWhite55,
+                    tooltip: 'Remove link',
+                    onTap: onRemove,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 6),
           Tooltip(
             message: item.name,
             child: Text(
               item.name,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 11,
+                height: 1.2,
                 fontWeight: FontWeight.w500,
                 color: Colors.white,
               ),
             ),
           ),
-          if (item.extension.isNotEmpty)
+          if (item.extension.isNotEmpty) ...[
+            const SizedBox(height: 2),
             Text(
               item.extension.toUpperCase(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 9, color: _kWhite55),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w500,
+                color: _kWhite55,
+                height: 1.1,
+              ),
             ),
+          ],
         ],
       ),
     );
@@ -441,48 +606,66 @@ class LedgeStatsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final powerLabel = snapshot.onCharging == true ? 'Charging' : 'Battery';
 
-    return SizedBox(
-      height: 120,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: _StatTile(
-                label: 'Memory',
-                percent: snapshot.memoryPercent,
-                detail: snapshot.memoryDetail,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 86,
+                  child: _StatTile(
+                    label: 'Memory',
+                    percent: snapshot.memoryPercent,
+                    detail: snapshot.memoryDetail,
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _StatTile(
-                label: 'CPU',
-                percent: snapshot.cpuPercent,
-                detail: snapshot.cpuDetail,
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 86,
+                  child: _StatTile(
+                    label: 'CPU',
+                    percent: snapshot.cpuPercent,
+                    detail: snapshot.cpuDetail,
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _StatTile(
-                label: 'GPU',
-                percent: snapshot.gpuPercent,
-                detail: snapshot.gpuDetail,
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 86,
+                  child: _StatTile(
+                    label: 'GPU',
+                    percent: snapshot.gpuPercent,
+                    detail: snapshot.gpuDetail,
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _StatTile(
-                label: 'Power',
-                percent: snapshot.powerPercent,
-                detail: snapshot.powerDetail ??
-                    (snapshot.onCharging != null ? powerLabel : null),
-                isBatteryMetric: true,
-                onCharging: snapshot.onCharging == true,
+              const SizedBox(width: 8),
+              Expanded(
+                child: SizedBox(
+                  height: 86,
+                  child: _StatTile(
+                    label: 'Power',
+                    percent: snapshot.powerPercent,
+                    detail: snapshot.powerDetail ??
+                        (snapshot.onCharging != null ? powerLabel : null),
+                    isBatteryMetric: true,
+                    onCharging: snapshot.onCharging == true,
+                  ),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -594,15 +777,11 @@ class _EmptyNookState extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
-  final String? actionLabel;
-  final VoidCallback? onAction;
 
   const _EmptyNookState({
     required this.icon,
     required this.title,
     required this.subtitle,
-    this.actionLabel,
-    this.onAction,
   });
 
   @override
@@ -635,22 +814,6 @@ class _EmptyNookState extends StatelessWidget {
               ],
             ),
           ),
-          if (actionLabel != null && onAction != null) ...[
-            const SizedBox(width: 12),
-            TextButton(
-              onPressed: onAction,
-              style: TextButton.styleFrom(
-                foregroundColor: _kBlue,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: Text(
-                actionLabel!,
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -661,19 +824,17 @@ class _NookSideButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
-  final Color? accent;
 
   const _NookSideButton({
     required this.icon,
     required this.tooltip,
     required this.onTap,
-    this.accent,
   });
 
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
-    final fg = enabled ? (accent ?? Colors.white) : _kWhite55;
+    final fg = enabled ? Colors.white : _kWhite55;
     return Tooltip(
       message: tooltip,
       child: InkWell(

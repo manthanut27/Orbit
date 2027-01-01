@@ -2,10 +2,10 @@
 	"artifacts" : 
 	[
 		{
-			"path" : "runner/Release/orbit_windows.exe"
+			"path" : "runner/Profile/orbit_windows.exe"
 		},
 		{
-			"path" : "runner/Release/orbit_windows.pdb"
+			"path" : "runner/Profile/orbit_windows.pdb"
 		}
 	],
 	"backtrace" : 1,
@@ -399,16 +399,16 @@
 	"dependencies" : 
 	[
 		{
+			"backtrace" : 8,
+			"id" : "app_links_plugin::@a8b0f994486ec5bd9e7e"
+		},
+		{
 			"backtrace" : 4,
 			"id" : "flutter_wrapper_app::@2bb09fbb03a373b2cb34"
 		},
 		{
 			"backtrace" : 12,
 			"id" : "flutter_assemble::@2bb09fbb03a373b2cb34"
-		},
-		{
-			"backtrace" : 8,
-			"id" : "app_links_plugin::@a8b0f994486ec5bd9e7e"
 		},
 		{
 			"backtrace" : 9,
@@ -425,7 +425,7 @@
 		[
 			{
 				"backtrace" : 3,
-				"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Release"
+				"path" : "C:/Users/manthan/Desktop/dev projects/Orbit/build/runner/Profile"
 			}
 		],
 		"prefix" : 
@@ -451,7 +451,7 @@
 			},
 			{
 				"backtrace" : 4,
-				"fragment" : "..\\flutter\\Release\\flutter_wrapper_app.lib",
+				"fragment" : "..\\flutter\\Profile\\flutter_wrapper_app.lib",
 				"role" : "libraries"
 			},
 			{
@@ -471,12 +471,12 @@
 			},
 			{
 				"backtrace" : 8,
-				"fragment" : "..\\plugins\\app_links\\Release\\app_links_plugin.lib",
+				"fragment" : "..\\plugins\\app_links\\Profile\\app_links_plugin.lib",
 				"role" : "libraries"
 			},
 			{
 				"backtrace" : 9,
-				"fragment" : "..\\plugins\\url_launcher_windows\\Release\\url_launcher_windows_plugin.lib",
+				"fragment" : "..\\plugins\\url_launcher_windows\\Profile\\url_launcher_windows_plugin.lib",
 				"role" : "libraries"
 			},
 			{

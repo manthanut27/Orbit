@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
@@ -44,10 +43,6 @@ class FullscreenWorkspace extends ConsumerStatefulWidget {
 }
 
 class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
-  static const int _initialSeconds = 25 * 60;
-  final ValueNotifier<int> _remainingSeconds = ValueNotifier<int>(_initialSeconds);
-  bool _running = false;
-  Timer? _timer;
   String? _feedback;
   bool _restoredWallpaper = false;
 
@@ -102,39 +97,6 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
       }
       _gitRepos = map.values.toList();
     });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _remainingSeconds.dispose();
-    super.dispose();
-  }
-
-  void _toggleTimer() {
-    if (_running) {
-      _timer?.cancel();
-      setState(() => _running = false);
-      return;
-    }
-    setState(() => _running = true);
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_remainingSeconds.value <= 1) {
-        _timer?.cancel();
-        _remainingSeconds.value = 0;
-        if (mounted) {
-          setState(() => _running = false);
-        }
-      } else {
-        _remainingSeconds.value--;
-      }
-    });
-  }
-
-  void _resetTimer() {
-    _timer?.cancel();
-    _remainingSeconds.value = _initialSeconds;
-    setState(() => _running = false);
   }
 
   void _showFeedback(String msg) {
@@ -591,6 +553,20 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
   }
 
   Widget _buildFocusTimer() {
+    final timer = ref.watch(focusTimerProvider);
+    final notifier = ref.read(focusTimerProvider.notifier);
+    final mins = (timer.seconds ~/ 60).toString().padLeft(2, '0');
+    final secs = (timer.seconds % 60).toString().padLeft(2, '0');
+    final totalSeconds = (timer.pomodoroMinutes * 60).clamp(1, 86400);
+    final progress = timer.mode == 'stopwatch'
+        ? (timer.seconds % 60) / 60.0
+        : (timer.seconds / totalSeconds).clamp(0.0, 1.0);
+    final label = switch (timer.mode) {
+      'stopwatch' => 'STOPWATCH',
+      'timer' => 'TIMER',
+      _ => 'FOCUS',
+    };
+
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -598,41 +574,33 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
           SizedBox(
             width: 170,
             height: 170,
-            child: ValueListenableBuilder<int>(
-              valueListenable: _remainingSeconds,
-              builder: (context, remainingSeconds, _) {
-                final mins = (remainingSeconds ~/ 60).toString().padLeft(2, '0');
-                final secs = (remainingSeconds % 60).toString().padLeft(2, '0');
-                final progress = remainingSeconds / _initialSeconds;
-                return Stack(
-                  alignment: Alignment.center,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                CustomPaint(
+                  size: const Size(164, 164),
+                  painter: _TimerRingPainter(
+                    progress: progress,
+                    trackColor: OrbitTokens.borderHairline,
+                    activeColor: OrbitTokens.accentPrimary,
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    CustomPaint(
-                      size: const Size(164, 164),
-                      painter: _TimerRingPainter(
-                        progress: progress,
-                        trackColor: OrbitTokens.borderHairline,
-                        activeColor: OrbitTokens.accentPrimary,
+                    Text(label, style: OrbitTokens.typeMicro),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$mins:$secs',
+                      style: OrbitTokens.tabularStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.8,
                       ),
                     ),
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('FOCUS', style: OrbitTokens.typeMicro),
-                        const SizedBox(height: 2),
-                        Text(
-                          '$mins:$secs',
-                          style: OrbitTokens.tabularStyle(
-                            fontSize: 30,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: -0.8,
-                          ),
-                        ),
-                      ],
-                    ),
                   ],
-                );
-              },
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 10),
@@ -642,18 +610,18 @@ class _FullscreenWorkspaceState extends ConsumerState<FullscreenWorkspace> {
             alignment: WrapAlignment.center,
             children: [
               FilledButton.icon(
-                onPressed: _toggleTimer,
-                icon: Icon(_running ? Icons.pause : Icons.play_arrow, size: 15),
-                label: Text(_running ? 'Pause' : 'Start'),
+                onPressed: notifier.toggleStartStop,
+                icon: Icon(timer.running ? Icons.pause : Icons.play_arrow, size: 15),
+                label: Text(timer.running ? 'Pause' : 'Start'),
               ),
               OutlinedButton(
-                onPressed: () {
-                  _remainingSeconds.value += 5 * 60;
-                },
+                onPressed: (timer.running || timer.mode == 'stopwatch')
+                    ? null
+                    : () => notifier.adjustMinutes(5),
                 child: const Text('+5m'),
               ),
               OutlinedButton(
-                onPressed: _resetTimer,
+                onPressed: notifier.reset,
                 child: const Text('Reset'),
               ),
             ],

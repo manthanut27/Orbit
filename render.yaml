@@ -16,6 +16,8 @@ services:
         value: 0.0.0.0
       - key: LOG_LEVEL
         value: info
+      - key: CORS_ORIGINS
+        sync: false
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_ANON_KEY
@@ -24,6 +26,8 @@ services:
         sync: false
       - key: SUPABASE_STORAGE_BUCKET
         value: user-files
+      - key: WALLPAPER_STORAGE_BUCKET
+        value: orbit-wallpapers
       - key: SEARCH_PROVIDER
         value: disabled
       - key: SEARCH_API_KEY

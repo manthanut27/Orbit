@@ -51,10 +51,12 @@ void main() {
         () async {
       final wav = _fakeWav();
       late Uri capturedUri;
+      late Map<String, String> capturedHeaders;
       late Map<String, dynamic> capturedBody;
 
       final client = MockClient((request) async {
         capturedUri = request.url;
+        capturedHeaders = request.headers;
         capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
         return http.Response(
           jsonEncode({
@@ -84,7 +86,8 @@ void main() {
         capturedUri.path,
         contains('/v1beta/models/gemini-2.5-flash:generateContent'),
       );
-      expect(capturedUri.queryParameters['key'], 'AIzaTestSecretKey1234567890');
+      expect(capturedUri.queryParameters.containsKey('key'), isFalse);
+      expect(capturedHeaders['x-goog-api-key'], 'AIzaTestSecretKey1234567890');
 
       final parts = ((capturedBody['contents'] as List).first
           as Map<String, dynamic>)['parts'] as List;

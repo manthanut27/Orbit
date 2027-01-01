@@ -20,6 +20,15 @@ export const noteSchema = z.object({
   deleted_at: z.string().nullable(),
 });
 
+export function sanitizePostgrestSearchTerm(raw: string): string {
+  return raw
+    .replace(/[\\]/g, '\\\\')
+    .replace(/[%_]/g, '\\$&')
+    .replace(/[,.()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function registerNoteRoutes(app: FastifyInstance) {
   const r = app.withTypeProvider<ZodTypeProvider>();
 
@@ -55,8 +64,10 @@ export function registerNoteRoutes(app: FastifyInstance) {
         query = query.is('deleted_at', null);
       }
       if (request.query.q) {
-        const escaped = request.query.q.replace(/[%_]/g, '\\$&');
-        query = query.or(`title.ilike.%${escaped}%,body.ilike.%${escaped}%`);
+        const sanitized = sanitizePostgrestSearchTerm(request.query.q);
+        if (sanitized) {
+          query = query.or(`title.ilike.%${sanitized}%,body.ilike.%${sanitized}%`);
+        }
       }
       if (request.query.cursor) {
         query = query.lt('updated_at', request.query.cursor);

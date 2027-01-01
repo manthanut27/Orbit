@@ -3,6 +3,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { handleDbError } from '../lib/db.js';
 import { errorEnvelopeSchema } from '../schemas/common.js';
+import { assertOwnedStoragePath } from './storage.js';
 
 const profileSchema = z.object({
   id: z.string().uuid(),
@@ -78,6 +79,7 @@ export function registerMeRoutes(app: FastifyInstance) {
           200: z.object({ profile: profileSchema }),
           400: errorEnvelopeSchema,
           401: errorEnvelopeSchema,
+          403: errorEnvelopeSchema,
         },
       },
     },
@@ -87,6 +89,9 @@ export function registerMeRoutes(app: FastifyInstance) {
         updates.display_name = request.body.display_name;
       }
       if (request.body.avatar_path !== undefined) {
+        if (request.body.avatar_path !== null) {
+          assertOwnedStoragePath(request.user.id, request.body.avatar_path);
+        }
         updates.avatar_path = request.body.avatar_path;
       }
 

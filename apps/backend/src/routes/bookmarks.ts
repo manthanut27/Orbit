@@ -21,7 +21,7 @@ export const bookmarkSchema = z.object({
   deleted_at: z.string().nullable(),
 });
 
-const httpUrlSchema = z
+export const httpUrlSchema = z
   .string()
   .url()
   .max(2048)

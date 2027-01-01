@@ -13,6 +13,7 @@ export const TEST_ENV: Env = {
   SUPABASE_ANON_KEY: 'test-anon-key',
   SUPABASE_SERVICE_ROLE_KEY: '',
   SUPABASE_STORAGE_BUCKET: 'user-files',
+  WALLPAPER_STORAGE_BUCKET: 'orbit-wallpapers',
   SEARCH_PROVIDER: 'disabled',
   SEARCH_API_KEY: '',
   SEARCH_TIMEOUT_MS: 5000,

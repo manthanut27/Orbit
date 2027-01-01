@@ -3,6 +3,19 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { handleDbError } from '../lib/db.js';
 import { errorEnvelopeSchema, isoDateTimeSchema, uuidSchema } from '../schemas/common.js';
+import {
+  targetIdeSchema,
+  updateAgenticWorkflowSchema,
+  updateAmbientAudioPresetSchema,
+  updateHotkeyProfileSchema,
+  updateQuickLaunchProfileSchema,
+  updateVoiceMacroSchema,
+  updateWallpaperSchema,
+  updateWindowSnapPresetSchema,
+  upsertIdeIntegrationPreferenceSchema,
+} from '../schemas/orbitFeatures.js';
+import { httpUrlSchema } from './bookmarks.js';
+import { assertOwnedStoragePath } from './storage.js';
 
 const syncEntityTypeSchema = z.enum([
   'task',
@@ -130,38 +143,109 @@ export function sanitizeSyncPayload(
   return sanitized;
 }
 
-/** Validates mandatory safety invariants for Phase 2 entities pushed via /v1/sync/push. */
-function validatePhase2SyncPayload(
+/** Formats the first Zod validation issue into a safe, concise error message. */
+function formatZodIssue(error: z.ZodError, entityType: SyncEntityType): string {
+  const issue = error.issues[0];
+  if (!issue) return `Invalid ${entityType} payload`;
+  const path = issue.path.length > 0 ? `${issue.path.join('.')}: ` : '';
+  return `${entityType} ${path}${issue.message}`;
+}
+
+/** Validates mandatory safety invariants and Zod schemas for entities pushed via /v1/sync/push. */
+export function validateSyncPayload(
   entityType: SyncEntityType,
   sanitized: Record<string, unknown>,
 ): string | null {
+  const candidate: Record<string, unknown> = { ...sanitized };
+  const userId = String(candidate.user_id ?? '');
+  delete candidate.id;
+  delete candidate.user_id;
+  delete candidate.deleted_at;
+
+  if (entityType === 'bookmark') {
+    if (candidate.url !== undefined) {
+      const parsedUrl = httpUrlSchema.safeParse(candidate.url);
+      if (!parsedUrl.success) {
+        return formatZodIssue(parsedUrl.error, entityType);
+      }
+    }
+    return null;
+  }
+
   if (entityType === 'voice_macro') {
-    if (sanitized.requires_confirmation === false) {
+    if (candidate.requires_confirmation === false) {
       return 'voice_macro requires_confirmation cannot be false';
     }
+    const parsed = updateVoiceMacroSchema.safeParse(candidate);
+    if (!parsed.success) return formatZodIssue(parsed.error, entityType);
     sanitized.requires_confirmation = true;
-  } else if (entityType === 'ide_preference') {
-    if (sanitized.prompt_handoff_confirmation === false) {
+    return null;
+  }
+
+  if (entityType === 'ide_preference') {
+    if (candidate.prompt_handoff_confirmation === false) {
       return 'ide_preference prompt_handoff_confirmation cannot be false';
     }
+    const ideKeyCheck = targetIdeSchema.safeParse(candidate.ide_key);
+    if (!ideKeyCheck.success) {
+      return 'ide_preference ide_key must be a valid supported IDE identifier';
+    }
+    const parsed = upsertIdeIntegrationPreferenceSchema.safeParse(candidate);
+    if (!parsed.success) return formatZodIssue(parsed.error, entityType);
     sanitized.prompt_handoff_confirmation = true;
-  } else if (entityType === 'wallpaper') {
-    if (sanitized.storage_path) {
-      const storagePath = String(sanitized.storage_path);
-      if (
-        !storagePath.startsWith(`${String(sanitized.user_id)}/`) ||
-        storagePath.includes('..')
-      ) {
+    return null;
+  }
+
+  if (entityType === 'wallpaper') {
+    const parsed = updateWallpaperSchema.safeParse(candidate);
+    if (!parsed.success) return formatZodIssue(parsed.error, entityType);
+
+    if (candidate.storage_path) {
+      try {
+        assertOwnedStoragePath(userId, String(candidate.storage_path));
+      } catch {
         return 'wallpaper storage_path must belong to authenticated user';
       }
       if (
-        sanitized.source_kind !== 'cloud_synced' ||
-        !sanitized.storage_consent_at
+        candidate.source_kind !== 'cloud_synced' ||
+        !candidate.storage_consent_at
       ) {
         return 'wallpaper storage_path requires source_kind="cloud_synced" and storage_consent_at';
       }
     }
+    return null;
   }
+
+  if (entityType === 'agentic_workflow') {
+    const parsed = updateAgenticWorkflowSchema.safeParse(candidate);
+    if (!parsed.success) return formatZodIssue(parsed.error, entityType);
+    return null;
+  }
+
+  if (entityType === 'window_snap_preset') {
+    const parsed = updateWindowSnapPresetSchema.safeParse(candidate);
+    if (!parsed.success) return formatZodIssue(parsed.error, entityType);
+    return null;
+  }
+
+  if (entityType === 'quick_launch_profile') {
+    const parsed = updateQuickLaunchProfileSchema.safeParse(candidate);
+    if (!parsed.success) return formatZodIssue(parsed.error, entityType);
+    return null;
+  }
+
+  if (entityType === 'hotkey_profile') {
+    const parsed = updateHotkeyProfileSchema.safeParse(candidate);
+    if (!parsed.success) return formatZodIssue(parsed.error, entityType);
+    return null;
+  }
+
+  if (entityType === 'ambient_audio_preset') {
+    const parsed = updateAmbientAudioPresetSchema.safeParse(candidate);
+    if (!parsed.success) return formatZodIssue(parsed.error, entityType);
+    return null;
+  }
+
   return null;
 }
 
@@ -295,7 +379,7 @@ export function registerSyncRoutes(app: FastifyInstance) {
             mutation.entityType,
           );
 
-          const safetyError = validatePhase2SyncPayload(mutation.entityType, sanitized);
+          const safetyError = validateSyncPayload(mutation.entityType, sanitized);
           if (safetyError) {
             result = {
               mutationId: mutation.mutationId,
@@ -309,9 +393,12 @@ export function registerSyncRoutes(app: FastifyInstance) {
             continue;
           }
 
+          const conflictTarget =
+            mutation.entityType === 'ide_preference' ? 'user_id,ide_key' : idCol;
+
           const { data: upserted, error: upsertErr } = await request.supabase
             .from(table)
-            .upsert(sanitized, { onConflict: idCol })
+            .upsert(sanitized, { onConflict: conflictTarget })
             .select('*')
             .single();
 
@@ -337,7 +424,7 @@ export function registerSyncRoutes(app: FastifyInstance) {
         }
 
         // Record idempotency outcome for applied/rejected mutations
-        await request.supabase.from('sync_idempotency').upsert(
+        const { error: idemUpsertErr } = await request.supabase.from('sync_idempotency').upsert(
           {
             user_id: userId,
             mutation_id: mutation.mutationId,
@@ -347,6 +434,7 @@ export function registerSyncRoutes(app: FastifyInstance) {
           },
           { onConflict: 'user_id,mutation_id' },
         );
+        if (idemUpsertErr) handleDbError(idemUpsertErr, 'Sync idempotency');
 
         results.push(result);
       }

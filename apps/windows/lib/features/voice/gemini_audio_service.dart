@@ -45,7 +45,7 @@ class GeminiAudioService {
 
     final safeModel = model.trim().isEmpty ? defaultModel : model.trim();
     final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent?key=${Uri.encodeQueryComponent(trimmedKey)}',
+      'https://generativelanguage.googleapis.com/v1beta/models/$safeModel:generateContent',
     );
 
     final body = {
@@ -69,7 +69,10 @@ class GeminiAudioService {
       final res = await _http
           .post(
             uri,
-            headers: const {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': trimmedKey,
+            },
             body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 30));
