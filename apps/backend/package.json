@@ -22,7 +22,7 @@
     "@fastify/swagger": "^9.4.2",
     "@fastify/swagger-ui": "^5.2.1",
     "@supabase/supabase-js": "^2.49.1",
-    "dotenv": "^16.4.7",
+    "dotenv": "^18.0.10",
     "fastify": "^5.2.1",
     "fastify-type-provider-zod": "^4.0.2",
     "zod": "^3.24.2"
